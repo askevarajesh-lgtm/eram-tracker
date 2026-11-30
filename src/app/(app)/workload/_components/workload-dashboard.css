@@ -6,7 +6,7 @@
 .wl-container {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   width: 100%;
 }
 
@@ -16,7 +16,7 @@
 .wl-kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 
 @media (max-width: 1150px) {
@@ -36,9 +36,9 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 14px 22px;
-  border-radius: 16px;
+  gap: 7px;
+  padding: 10px 14px 10px 18px;
+  border-radius: 12px;
   background:
     linear-gradient(135deg, var(--surface) 58%, color-mix(in srgb, var(--kpi-c, var(--accent)) 8%, var(--surface)) 100%);
   border: 1px solid color-mix(in srgb, var(--kpi-c, var(--accent)) 20%, var(--line));
@@ -53,10 +53,10 @@
 .wl-kpi-card::before {
   content: "";
   position: absolute;
-  top: 14px;
-  bottom: 14px;
+  top: 10px;
+  bottom: 10px;
   left: 0;
-  width: 4px;
+  width: 3.5px;
   border-radius: 0 4px 4px 0;
   background: var(--kpi-c, var(--accent));
 }
@@ -93,10 +93,10 @@
 .wl-kpi-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  gap: 5px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -114,8 +114,8 @@
 }
 
 .wl-kpi-icon {
-  width: 38px;
-  height: 38px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -123,7 +123,7 @@
   background: color-mix(in srgb, var(--kpi-c, var(--accent)) 14%, var(--surface));
   color: var(--kpi-c, var(--accent));
   border: 1.5px solid color-mix(in srgb, var(--kpi-c, var(--accent)) 28%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kpi-c, var(--accent)) 7%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kpi-c, var(--accent)) 7%, transparent);
   flex-shrink: 0;
   transition: transform 0.18s ease;
 }
@@ -135,7 +135,7 @@
 .wl-kpi-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .wl-kpi-val-row {
@@ -147,7 +147,7 @@
 
 .wl-kpi-val {
   font-family: var(--display);
-  font-size: 30px;
+  font-size: 24px;
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.03em;
@@ -161,9 +161,9 @@
 
 .wl-kpi-pill {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 1px 6px;
   border-radius: 6px;
   background: var(--sunk);
   color: var(--muted);
@@ -172,29 +172,32 @@
 }
 
 .wl-kpi-label {
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--fg);
   line-height: 1.25;
 }
 
 .wl-kpi-sub {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--muted);
-  line-height: 1.35;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wl-kpi-foot {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 9px;
+  gap: 5px;
+  padding-top: 7px;
   border-top: 1px dashed var(--line);
 }
 
 .wl-kpi-track {
   width: 100%;
-  height: 4px;
+  height: 3px;
   border-radius: 999px;
   background: var(--sunk);
   overflow: hidden;
@@ -213,7 +216,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 10.5px;
   color: var(--muted);
 }
 

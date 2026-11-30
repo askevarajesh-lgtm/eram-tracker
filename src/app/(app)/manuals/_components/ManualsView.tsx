@@ -449,7 +449,7 @@ export function ManualsView(p: Props) {
               Library
             </span>
             <span className="mn-kpi-icon">
-              <BookOpen size={18} strokeWidth={2.2} />
+              <BookOpen size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="mn-kpi-body">
@@ -492,7 +492,7 @@ export function ManualsView(p: Props) {
               Live Docs
             </span>
             <span className="mn-kpi-icon">
-              <CheckCircle2 size={18} strokeWidth={2.2} />
+              <CheckCircle2 size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="mn-kpi-body">
@@ -535,7 +535,7 @@ export function ManualsView(p: Props) {
               Authoring
             </span>
             <span className="mn-kpi-icon">
-              <FileEdit size={18} strokeWidth={2.2} />
+              <FileEdit size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="mn-kpi-body">
@@ -578,7 +578,7 @@ export function ManualsView(p: Props) {
               {p.counts.outdated > 0 ? "Needs Update" : "Current"}
             </span>
             <span className="mn-kpi-icon">
-              <AlertTriangle size={18} strokeWidth={2.2} />
+              <AlertTriangle size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="mn-kpi-body">
@@ -610,7 +610,7 @@ export function ManualsView(p: Props) {
               Coverage Rate
             </span>
             <span className="mn-kpi-icon">
-              <ShieldCheck size={18} strokeWidth={2.2} />
+              <ShieldCheck size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="mn-kpi-body">
@@ -654,7 +654,7 @@ export function ManualsView(p: Props) {
               {gaps > 0 ? "Missing Docs" : "Full Coverage"}
             </span>
             <span className="mn-kpi-icon">
-              {gaps > 0 ? <BookX size={18} strokeWidth={2.2} /> : <CheckCheck size={18} strokeWidth={2.2} />}
+              {gaps > 0 ? <BookX size={14} strokeWidth={2.2} /> : <CheckCheck size={14} strokeWidth={2.2} />}
             </span>
           </div>
           <div className="mn-kpi-body">

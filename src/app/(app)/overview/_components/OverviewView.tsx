@@ -702,7 +702,7 @@ export function OverviewView({
               Portfolio Scope
             </span>
             <span className="ov-kpi-icon">
-              <Layers size={18} strokeWidth={2.2} />
+              <Layers size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -747,7 +747,7 @@ export function OverviewView({
               Active Work
             </span>
             <span className="ov-kpi-icon">
-              <Activity size={18} strokeWidth={2.2} />
+              <Activity size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -783,7 +783,7 @@ export function OverviewView({
               Backlog Queue
             </span>
             <span className="ov-kpi-icon">
-              <Clock size={18} strokeWidth={2.2} />
+              <Clock size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -819,7 +819,7 @@ export function OverviewView({
               Completed Build
             </span>
             <span className="ov-kpi-icon">
-              <CheckCircle2 size={18} strokeWidth={2.2} />
+              <CheckCircle2 size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -855,7 +855,7 @@ export function OverviewView({
               UAT Sign-off
             </span>
             <span className="ov-kpi-icon">
-              <ShieldCheck size={18} strokeWidth={2.2} />
+              <ShieldCheck size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -900,7 +900,7 @@ export function OverviewView({
               {overdueCount > 0 ? "SLA Alert" : "Schedule"}
             </span>
             <span className="ov-kpi-icon">
-              {overdueCount > 0 ? <AlertTriangle size={18} strokeWidth={2.2} /> : <CalendarCheck size={18} strokeWidth={2.2} />}
+              {overdueCount > 0 ? <AlertTriangle size={14} strokeWidth={2.2} /> : <CalendarCheck size={14} strokeWidth={2.2} />}
             </span>
           </div>
           <div className="ov-kpi-main">
@@ -939,7 +939,7 @@ export function OverviewView({
           <div className="ov-hero-body">
             <div className="ov-hero-metric">
               <div className="ov-ring-wrap" aria-hidden="true">
-                <svg width="62" height="62" viewBox="0 0 62 62">
+                <svg width="50" height="50" viewBox="0 0 62 62">
                   <circle
                     cx="31"
                     cy="31"

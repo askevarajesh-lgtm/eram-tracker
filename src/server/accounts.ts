@@ -106,3 +106,22 @@ export async function changeOwnPassword(current: string, next: string): Promise<
   });
   return { ok: true };
 }
+
+export async function deleteAccount(id: string): Promise<ActionResult> {
+  const viewer = await requireViewer();
+  if (!isAdmin(viewer)) return fail(DENIED);
+  const acc = await db.account.findUnique({ where: { id } });
+  if (!acc) return { ok: true };
+  if (acc.isOwner) return fail("The owner account cannot be deleted.");
+  if (acc.id === viewer.id) return fail("You cannot delete your own account.");
+  if (acc.role === "Admin" && acc.active) {
+    const admins = await db.account.count({ where: { role: "Admin", active: true, NOT: { id: acc.id } } });
+    if (!admins) return fail("At least one active Admin is needed.");
+  }
+  await db.$transaction(async tx => {
+    await tx.account.delete({ where: { id } });
+    await audit(tx, viewer, "delete", "account", id, `${acc.name} (${acc.email})`);
+  });
+  done();
+  return { ok: true };
+}

@@ -653,7 +653,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               Team Availability
             </span>
             <span className="wl-kpi-icon">
-              <Users size={18} strokeWidth={2.2} />
+              <Users size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="wl-kpi-body">
@@ -700,7 +700,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               {urgentIssuesCount > 0 ? "SLA Priority" : "Issues Clear"}
             </span>
             <span className="wl-kpi-icon">
-              <Zap size={18} strokeWidth={2.2} />
+              <Zap size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="wl-kpi-body">
@@ -745,7 +745,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               In Flight
             </span>
             <span className="wl-kpi-icon">
-              <Activity size={18} strokeWidth={2.2} />
+              <Activity size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="wl-kpi-body">
@@ -788,7 +788,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               Queued / Hold
             </span>
             <span className="wl-kpi-icon">
-              <Layers size={18} strokeWidth={2.2} />
+              <Layers size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="wl-kpi-body">
@@ -831,7 +831,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               {overdueTasksCount > 0 ? "Action Needed" : "Schedule"}
             </span>
             <span className="wl-kpi-icon">
-              {overdueTasksCount > 0 ? <AlertTriangle size={18} strokeWidth={2.2} /> : <CheckCircle2 size={18} strokeWidth={2.2} />}
+              {overdueTasksCount > 0 ? <AlertTriangle size={14} strokeWidth={2.2} /> : <CheckCircle2 size={14} strokeWidth={2.2} />}
             </span>
           </div>
           <div className="wl-kpi-body">
@@ -863,7 +863,7 @@ export function WorkloadView({ loads, sla, canManage, canEdit }: Props) {
               Remaining Effort
             </span>
             <span className="wl-kpi-icon">
-              <Clock size={18} strokeWidth={2.2} />
+              <Clock size={14} strokeWidth={2.2} />
             </span>
           </div>
           <div className="wl-kpi-body">

@@ -1,15 +1,13 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
-import { createAccount, updateAccount } from "@/server/accounts";
+import { createAccount, deleteAccount, updateAccount } from "@/server/accounts";
 import { Chip } from "@/components/ui/Chip";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
 import { AntInput, AntSelect, AntCheckbox, AntTable, type ColumnsType } from "@/components/ui/antd";
+import { RecordActions } from "@/components/ui/RecordActions";
+import { AccountDetailModal, type AccountRow } from "./AccountDetailModal";
 
-type AccountRow = {
-  id: string; name: string; email: string; role: string; active: boolean; isOwner: boolean;
-  developerId: string; developerName: string; createdAt: string;
-};
 type Dev = { id: string; name: string; title: string; accountId: string };
 
 const ROLE_LABEL: Record<string, string> = { Admin: "Admin", Viewer: "Viewer (read-only)", Manager: "Manager", Developer: "Developer" };
@@ -24,6 +22,7 @@ function tempPassword() {
 
 export function AccountsView({ meId, accounts, developers }: { meId: string; accounts: AccountRow[]; developers: Dev[] }) {
   const [open, setOpen] = useState<AccountRow | "new" | null>(null);
+  const [viewing, setViewing] = useState<AccountRow | null>(null);
   const unlinked = developers.filter(d => !d.accountId);
   return (
     <>
@@ -79,14 +78,35 @@ export function AccountsView({ meId, accounts, developers }: { meId: string; acc
             render: (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
           },
           {
-            title: "",
-            key: "action",
+            title: "Actions",
+            key: "actions",
             align: "right",
-            render: (_: unknown, a: AccountRow) => (
-              <button className="btn" type="button" onClick={e => { e.stopPropagation(); setOpen(a); }}>
-                Edit
-              </button>
-            ),
+            width: 110,
+            render: (_: unknown, a: AccountRow) => {
+              const canDelete = !a.isOwner && a.id !== meId;
+              return (
+                <RecordActions
+                  onView={() => setViewing(a)}
+                  onEdit={() => setOpen(a)}
+                  onDelete={
+                    canDelete
+                      ? async () => {
+                          const r = await deleteAccount(a.id);
+                          if (!r.ok) {
+                            toast(r.error ?? "Failed to delete account");
+                          } else {
+                            toast(`Account ${a.name} deleted`);
+                          }
+                        }
+                      : undefined
+                  }
+                  deleteConfirmTitle={`Delete account ${a.name}?`}
+                  deleteConfirmMessage={`Are you sure you want to delete the sign-in account for ${a.name} (${a.email})? This action cannot be undone.`}
+                  canEdit={true}
+                  canDelete={canDelete}
+                />
+              );
+            },
           },
         ];
 
@@ -95,7 +115,7 @@ export function AccountsView({ meId, accounts, developers }: { meId: string; acc
             dataSource={accounts}
             columns={columns}
             rowKey="id"
-            onRowClick={a => setOpen(a)}
+            onRowClick={a => setViewing(a)}
             emptyTitle="No accounts yet"
             emptyDescription="Create sign-in accounts for administrators and team members."
             emptyAction={<button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add account</button>}
@@ -106,6 +126,18 @@ export function AccountsView({ meId, accounts, developers }: { meId: string; acc
         <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
           Developers without a sign-in account: {unlinked.map(d => d.name + (d.title ? ` (${d.title})` : "")).join(", ")}. That's fine for contract developers who only get tasks assigned.
         </p>
+      )}
+      {viewing && (
+        <AccountDetailModal
+          account={viewing}
+          meId={meId}
+          onEdit={() => {
+            const a = viewing;
+            setViewing(null);
+            setOpen(a);
+          }}
+          onClose={() => setViewing(null)}
+        />
       )}
       {open && <AccountForm key={open === "new" ? "new" : open.id} account={open === "new" ? null : open} meId={meId} developers={developers} onClose={() => setOpen(null)} />}
     </>
