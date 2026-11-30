@@ -19,3 +19,4 @@ tick().catch(console.error);
 setInterval(() => {
   tick().catch(console.error);
 }, 60 * 1000);
+
