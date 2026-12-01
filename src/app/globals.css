@@ -1804,6 +1804,8 @@ button.mod:hover {
     box-shadow: var(--sh);
     overflow: hidden;
     margin-bottom: 16px;
+    max-width: 100%;
+    min-width: 0;
 }
 .crm-table-wrapper .ant-table-wrapper {
     border-radius: var(--rl);
@@ -1815,8 +1817,12 @@ button.mod:hover {
     font-family: var(--body);
 }
 
-/* Prevent unwanted horizontal scrollbars inside tables */
-.crm-table-wrapper .ant-table-content,
+/* Automatic horizontal scrollbars only when table content exceeds available width */
+.crm-table-wrapper .ant-table-content {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
 .crm-table-wrapper .ant-table-body {
     scrollbar-width: thin;
 }

@@ -12,6 +12,8 @@ import {
   Code2,
   ArrowUpRight,
   LayoutDashboard,
+  Upload,
+  Download,
 } from "lucide-react";
 import { AntTable, type ColumnsType } from "@/components/ui/antd";
 import type { LicencePool } from "@/server/queries";
@@ -23,6 +25,7 @@ import { EntityEditor, type FieldDef } from "@/components/ui/EntityEditor";
 import { RecordActions } from "@/components/ui/RecordActions";
 import { toast } from "@/components/ui/Toaster";
 import { CompanyDetailModal } from "./CompanyDetailModal";
+import { CompanyImportModal } from "./CompanyImportModal";
 import { Summary, Utilisation } from "@/components/shared/licences/LicenceWidgets";
 import { CompanyBarChart, LicenceDonutChart, TrendLineChart, type TrendPoint } from "./AdminCharts";
 import "./admin-dashboard.css";
@@ -94,6 +97,9 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
   const [tab, setTab] = useState<"dashboard" | "companies">("dashboard");
   const [edit, setEdit] = useState<Company | "new" | null>(null);
   const [viewing, setViewing] = useState<Company | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const { kpis } = data;
   const subs = data.companies.filter(c => !c.holding);
   const software = [...new Set(data.pools.map(p => p.software))];
@@ -184,8 +190,30 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
 
       {tab === "companies" && (
         <>
-          <div className="grouph" style={{ marginTop: 8 }}>
+          <div className="grouph" style={{ marginTop: 8, flexWrap: "wrap", gap: 8 }}>
             <h2 className="sec" style={{ margin: 0, flex: 1 }}>Group companies &amp; branches</h2>
+            {canManage && (
+              <button
+                className="btn"
+                type="button"
+                title="Upload companies from Excel or CSV"
+                onClick={() => setImporting(true)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                <Upload size={14} />
+                <span>Upload</span>
+              </button>
+            )}
+            <a
+              className="btn"
+              href="/api/export?module=companies"
+              download
+              title="Download companies as Excel"
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}
+            >
+              <Download size={14} />
+              <span>Download Excel</span>
+            </a>
             {canManage && <button className="btn primary" type="button" onClick={() => setEdit("new")}>+ Add company</button>}
           </div>
       {data.holding && (
@@ -203,8 +231,12 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
             title: "Country",
             dataIndex: "country",
             key: "country",
-            render: (country: string, c: Company, ix: number) =>
-              ix === 0 || subs[ix - 1]?.country !== country ? <b>{country || "—"}</b> : <span className="muted">{country}</span>,
+            render: (country: string, _c: Company, ix: number) => {
+              const globalIx = (page - 1) * pageSize + ix;
+              return ix === 0 || subs[globalIx - 1]?.country !== country
+                ? <b>{country || "—"}</b>
+                : <span className="muted">{country}</span>;
+            },
           },
           {
             title: "Company",
@@ -291,7 +323,17 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
               columns={companyColumns}
               rowKey="id"
               onRowClick={c => setViewing(c)}
-              pagination={false}
+              pagination={{
+                defaultPageSize: 10,
+                showSizeChanger: true,
+                pageSizeOptions: ["10", "20", "50", "100"],
+                showTotal: (total, range) => `Showing ${range[0]}–${range[1]} of ${total}`,
+                size: "small",
+                onChange: (p, ps) => {
+                  setPage(p);
+                  setPageSize(ps);
+                },
+              }}
               emptyTitle="No companies yet"
               emptyDescription="Add each group company with its country and branches."
               emptyAction={canManage ? <button className="btn primary" type="button" onClick={() => setEdit("new")}>+ Add company</button> : undefined}
@@ -320,6 +362,7 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
       {edit && (
         <CompanyEditor key={cur?.id ?? "new"} company={cur} companies={data.companies} onClose={() => setEdit(null)} />
       )}
+      {importing && <CompanyImportModal onClose={() => setImporting(false)} />}
     </>
   );
 }

@@ -12,10 +12,27 @@ import { lockSno, resequenceProjectTasks } from "@/lib/sno";
 import { toDay, today } from "@/lib/dates";
 import { isBusinessUser } from "@/lib/licensing";
 import { norm } from "@/lib/excel/normalize";
-import { importPayload, type ImportPayload, type ImportPreview } from "@/lib/excel/types";
+import {
+  importPayload,
+  importDevelopersPayload,
+  importProjectsPayload,
+  importCompaniesPayload,
+  type ImportPayload,
+  type ImportPreview,
+  type ImportDevelopersPayload,
+  type DeveloperImportPreview,
+  type ImportProjectsPayload,
+  type ProjectImportPreview,
+  type ImportCompaniesPayload,
+  type CompanyImportPreview,
+} from "@/lib/excel/types";
+import { audit } from "@/lib/audit";
 
 type Tx = Prisma.TransactionClient;
 class Rollback extends Error { constructor(public result: ImportPreview) { super("rollback"); } }
+class DevRollback extends Error { constructor(public result: DeveloperImportPreview) { super("rollback"); } }
+class ProjRollback extends Error { constructor(public result: ProjectImportPreview) { super("rollback"); } }
+class CompRollback extends Error { constructor(public result: CompanyImportPreview) { super("rollback"); } }
 
 const codeFrom = (name: string) => name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "GEN";
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -32,7 +49,7 @@ async function apply(tx: Tx, viewer: Viewer, p: ReturnType<typeof importPayload.
   for (const d of p.developers) {
     const ex = devIdx.get(norm(d.name));
     if (ex) {
-      const data = Object.fromEntries(Object.entries({ title: d.title, email: d.email, skills: d.skills }).filter(([k, v]) => v && v !== ex[k as keyof typeof ex]));
+      const data = Object.fromEntries(Object.entries({ title: d.title, email: d.email, whatsapp: d.whatsapp, skills: d.skills }).filter(([k, v]) => v && v !== ex[k as keyof typeof ex]));
       if (Object.keys(data).length) { devIdx.set(norm(d.name), await tx.developer.update({ where: { id: ex.id }, data })); result.developers++; }
     } else {
       devIdx.set(norm(d.name), await tx.developer.create({ data: d }));
@@ -267,4 +284,332 @@ export async function previewImport(payload: ImportPayload, defaultProjectId: st
 /** Saves everything in one transaction: all rows or none. */
 export async function runImport(payload: ImportPayload, defaultProjectId: string) {
   return run(payload, defaultProjectId, false);
+}
+
+// ==========================================================================
+// Isolated Developers Module Import
+// ==========================================================================
+
+async function applyDevelopers(
+  tx: Tx,
+  viewer: Viewer,
+  p: ReturnType<typeof importDevelopersPayload.parse>,
+): Promise<DeveloperImportPreview> {
+  const result: DeveloperImportPreview = {
+    total: p.developers.length,
+    create: 0,
+    update: 0,
+    changes: [],
+  };
+
+  const existing = await tx.developer.findMany();
+  const byName = new Map(existing.map(d => [norm(d.name), d]));
+  const byEmail = new Map(existing.filter(d => d.email.trim()).map(d => [norm(d.email), d]));
+
+  for (let index = 0; index < p.developers.length; index++) {
+    const d = p.developers[index];
+    const ex = byName.get(norm(d.name)) ?? (d.email.trim() ? byEmail.get(norm(d.email)) : undefined);
+
+    if (ex) {
+      const data: Partial<{ name: string; title: string; email: string; whatsapp: string; skills: string }> = {};
+      if (d.name && norm(d.name) !== norm(ex.name)) data.name = d.name;
+      if (d.title && d.title !== ex.title) data.title = d.title;
+      if (d.email && d.email !== ex.email) data.email = d.email;
+      if (d.whatsapp && d.whatsapp !== ex.whatsapp) data.whatsapp = d.whatsapp;
+      if (d.skills && d.skills !== ex.skills) data.skills = d.skills;
+
+      if (Object.keys(data).length > 0) {
+        const updated = await tx.developer.update({ where: { id: ex.id }, data });
+        byName.set(norm(updated.name), updated);
+        if (updated.email.trim()) byEmail.set(norm(updated.email), updated);
+        result.update++;
+        result.changes.push({ index, kind: "update" });
+        await audit(tx, viewer, "update", "developer", updated.id, updated.name);
+      }
+    } else {
+      const created = await tx.developer.create({
+        data: {
+          name: d.name,
+          title: d.title,
+          email: d.email,
+          whatsapp: d.whatsapp,
+          skills: d.skills,
+        },
+      });
+      byName.set(norm(created.name), created);
+      if (created.email.trim()) byEmail.set(norm(created.email), created);
+      result.create++;
+      result.changes.push({ index, kind: "create" });
+      await audit(tx, viewer, "create", "developer", created.id, created.name);
+    }
+  }
+
+  return result;
+}
+
+async function runDevelopers(
+  raw: ImportDevelopersPayload,
+  dryRun: boolean,
+): Promise<ActionResult<DeveloperImportPreview>> {
+  const viewer = await requireViewer();
+  if (!canManage(viewer)) return fail("Only admins and project managers can import developers.");
+
+  const parsed = importDevelopersPayload.safeParse(raw);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    return fail(`Row data isn't valid (${i.path.join(" › ")}: ${i.message}).`);
+  }
+
+  for (const [idx, d] of parsed.data.developers.entries()) {
+    if (d.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) {
+      return fail(`Row ${idx + 1} (${d.name}): "${d.email}" is not a valid email address.`);
+    }
+  }
+
+  try {
+    const res = await db.$transaction(
+      async tx => {
+        const r = await applyDevelopers(tx, viewer, parsed.data);
+        if (dryRun) throw new DevRollback(r);
+        return r;
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
+    revalidatePath("/", "layout");
+    return { ok: true, data: res };
+  } catch (e) {
+    if (e instanceof DevRollback) return { ok: true, data: e.result };
+    throw e;
+  }
+}
+
+export async function previewDeveloperImport(payload: ImportDevelopersPayload) {
+  return runDevelopers(payload, true);
+}
+
+export async function runDeveloperImport(payload: ImportDevelopersPayload) {
+  return runDevelopers(payload, false);
+}
+
+// ==========================================================================
+// Isolated Projects Module Import
+// ==========================================================================
+
+async function applyProjects(
+  tx: Tx,
+  viewer: Viewer,
+  p: ReturnType<typeof importProjectsPayload.parse>,
+): Promise<ProjectImportPreview> {
+  const result: ProjectImportPreview = {
+    total: p.projects.length,
+    create: 0,
+    update: 0,
+    changes: [],
+  };
+
+  const existing = await tx.project.findMany();
+  const byName = new Map(existing.map(pr => [norm(pr.name), pr]));
+  const byCode = new Map(existing.filter(pr => pr.code.trim()).map(pr => [norm(pr.code), pr]));
+  let nextOrder = existing.length;
+
+  for (let index = 0; index < p.projects.length; index++) {
+    const pr = p.projects[index];
+    const ex = byName.get(norm(pr.name)) ?? (pr.code.trim() ? byCode.get(norm(pr.code)) : undefined);
+
+    if (ex) {
+      const data: Partial<{ name: string; code: string; fullName: string; phase: string; target: string; lead: string }> = {};
+      if (pr.name && norm(pr.name) !== norm(ex.name)) data.name = pr.name;
+      if (pr.code && pr.code.toUpperCase() !== ex.code) data.code = pr.code.toUpperCase();
+      if (pr.fullName && pr.fullName !== ex.fullName) data.fullName = pr.fullName;
+      if (pr.phase && pr.phase !== ex.phase) data.phase = pr.phase;
+      if (pr.target && pr.target !== ex.target) data.target = pr.target;
+      if (pr.lead && pr.lead !== ex.lead) data.lead = pr.lead;
+
+      if (Object.keys(data).length > 0) {
+        const updated = await tx.project.update({ where: { id: ex.id }, data });
+        byName.set(norm(updated.name), updated);
+        if (updated.code.trim()) byCode.set(norm(updated.code), updated);
+        result.update++;
+        result.changes.push({ index, kind: "update" });
+        await audit(tx, viewer, "update", "project", updated.id, updated.name);
+      }
+    } else {
+      const code = (pr.code || pr.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 3) || "PRJ").toUpperCase().slice(0, 8);
+      const created = await tx.project.create({
+        data: {
+          name: pr.name,
+          code,
+          fullName: pr.fullName,
+          phase: pr.phase,
+          target: pr.target,
+          lead: pr.lead,
+          sortOrder: nextOrder++,
+        },
+      });
+      byName.set(norm(created.name), created);
+      if (created.code.trim()) byCode.set(norm(created.code), created);
+      result.create++;
+      result.changes.push({ index, kind: "create" });
+      await audit(tx, viewer, "create", "project", created.id, created.name);
+    }
+  }
+
+  return result;
+}
+
+async function runProjects(
+  raw: ImportProjectsPayload,
+  dryRun: boolean,
+): Promise<ActionResult<ProjectImportPreview>> {
+  const viewer = await requireViewer();
+  if (!canManage(viewer)) return fail("Only admins and project managers can import projects.");
+
+  const parsed = importProjectsPayload.safeParse(raw);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    return fail(`Row data isn't valid (${i.path.join(" › ")}: ${i.message}).`);
+  }
+
+  try {
+    const res = await db.$transaction(
+      async tx => {
+        const r = await applyProjects(tx, viewer, parsed.data);
+        if (dryRun) throw new ProjRollback(r);
+        return r;
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
+    revalidatePath("/", "layout");
+    return { ok: true, data: res };
+  } catch (e) {
+    if (e instanceof ProjRollback) return { ok: true, data: e.result };
+    throw e;
+  }
+}
+
+export async function previewProjectImport(payload: ImportProjectsPayload) {
+  return runProjects(payload, true);
+}
+
+export async function runProjectImport(payload: ImportProjectsPayload) {
+  return runProjects(payload, false);
+}
+
+// ==========================================================================
+// Isolated Clients / Companies Module Import
+// ==========================================================================
+
+async function applyCompanies(
+  tx: Tx,
+  viewer: Viewer,
+  p: ReturnType<typeof importCompaniesPayload.parse>,
+): Promise<CompanyImportPreview> {
+  const result: CompanyImportPreview = {
+    total: p.companies.length,
+    create: 0,
+    update: 0,
+    changes: [],
+  };
+
+  const existing = await tx.company.findMany();
+  const byNameCountry = new Map<string, (typeof existing)[number]>();
+  const byName = new Map<string, (typeof existing)[number]>();
+  const byCode = new Map<string, (typeof existing)[number]>();
+
+  const indexCompany = (c: (typeof existing)[number]) => {
+    byNameCountry.set(norm(c.name) + "|" + norm(c.country), c);
+    byName.set(norm(c.name), c);
+    if (c.code.trim()) byCode.set(norm(c.code), c);
+  };
+  existing.forEach(indexCompany);
+  let nextOrder = existing.length;
+
+  for (let index = 0; index < p.companies.length; index++) {
+    const c = p.companies[index];
+    const ex =
+      byNameCountry.get(norm(c.name) + "|" + norm(c.country)) ??
+      (!c.country ? byName.get(norm(c.name)) : undefined) ??
+      (c.code.trim() ? byCode.get(norm(c.code)) : undefined);
+
+    if (ex) {
+      const data: Partial<{
+        name: string;
+        country: string;
+        code: string;
+        sapDb: string;
+        branches: string[];
+        notes: string;
+      }> = {};
+      if (c.name && norm(c.name) !== norm(ex.name)) data.name = c.name;
+      if (c.country && c.country !== ex.country) data.country = c.country;
+      if (c.code && c.code.toUpperCase() !== ex.code) data.code = c.code.toUpperCase();
+      if (c.sapDb && c.sapDb !== ex.sapDb) data.sapDb = c.sapDb;
+      if (c.branches.length > 0 && !same(c.branches, ex.branches)) data.branches = c.branches;
+      if (c.notes && c.notes !== ex.notes) data.notes = c.notes;
+
+      if (Object.keys(data).length > 0) {
+        const updated = await tx.company.update({ where: { id: ex.id }, data });
+        indexCompany(updated);
+        result.update++;
+        result.changes.push({ index, kind: "update" });
+        await audit(tx, viewer, "update", "company", updated.id, updated.name);
+      }
+    } else {
+      const created = await tx.company.create({
+        data: {
+          name: c.name,
+          country: c.country,
+          code: c.code ? c.code.toUpperCase() : "",
+          sapDb: c.sapDb,
+          branches: c.branches,
+          notes: c.notes,
+          sortOrder: nextOrder++,
+        },
+      });
+      indexCompany(created);
+      result.create++;
+      result.changes.push({ index, kind: "create" });
+      await audit(tx, viewer, "create", "company", created.id, created.name);
+    }
+  }
+
+  return result;
+}
+
+async function runCompanies(
+  raw: ImportCompaniesPayload,
+  dryRun: boolean,
+): Promise<ActionResult<CompanyImportPreview>> {
+  const viewer = await requireViewer();
+  if (!canManage(viewer)) return fail("Only admins and project managers can import companies.");
+
+  const parsed = importCompaniesPayload.safeParse(raw);
+  if (!parsed.success) {
+    const i = parsed.error.issues[0];
+    return fail(`Row data isn't valid (${i.path.join(" › ")}: ${i.message}).`);
+  }
+
+  try {
+    const res = await db.$transaction(
+      async tx => {
+        const r = await applyCompanies(tx, viewer, parsed.data);
+        if (dryRun) throw new CompRollback(r);
+        return r;
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
+    revalidatePath("/", "layout");
+    return { ok: true, data: res };
+  } catch (e) {
+    if (e instanceof CompRollback) return { ok: true, data: e.result };
+    throw e;
+  }
+}
+
+export async function previewCompanyImport(payload: ImportCompaniesPayload) {
+  return runCompanies(payload, true);
+}
+
+export async function runCompanyImport(payload: ImportCompaniesPayload) {
+  return runCompanies(payload, false);
 }

@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { Upload, Download } from "lucide-react";
 import { projectColor } from "@/lib/constants";
 import { Chip } from "@/components/ui/Chip";
 import { AntTable, type ColumnsType } from "@/components/ui/antd";
 import { EntityEditor, type FieldDef } from "@/components/ui/EntityEditor";
 import { RecordActions } from "@/components/ui/RecordActions";
 import { ProjectDetailModal } from "./ProjectDetailModal";
+import { ProjectImportModal } from "./ProjectImportModal";
 import { toast } from "@/components/ui/Toaster";
 import { deleteProject, saveProject } from "@/server/projects";
 
@@ -25,14 +27,35 @@ const FIELDS: FieldDef<Form>[] = [
 export function ProjectsView({ rows, canManage }: { rows: Row[]; canManage: boolean }) {
   const [open, setOpen] = useState<Row | "new" | null>(null);
   const [viewing, setViewing] = useState<Row | null>(null);
+  const [importing, setImporting] = useState(false);
   const cur = open && open !== "new" ? open : null;
   return (
     <>
-      {canManage && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-          <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add project</button>
-        </div>
-      )}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        {canManage && (
+          <button
+            className="btn"
+            type="button"
+            title="Upload projects from Excel or CSV"
+            onClick={() => setImporting(true)}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <Upload size={14} />
+            <span>Upload</span>
+          </button>
+        )}
+        <a
+          className="btn"
+          href="/api/export?module=projects"
+          download
+          title="Download projects as Excel"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}
+        >
+          <Download size={14} />
+          <span>Download Excel</span>
+        </a>
+        {canManage && <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add project</button>}
+      </div>
       {(() => {
         const columns: ColumnsType<Row> = [
           {
@@ -131,7 +154,6 @@ export function ProjectsView({ rows, canManage }: { rows: Row[]; canManage: bool
             columns={columns}
             rowKey="id"
             onRowClick={r => setViewing(r)}
-            pagination={false}
             emptyTitle="No projects configured"
             emptyDescription="Add the modules or systems you are building to track tasks and progress."
             emptyAction={canManage ? <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add project</button> : undefined}
@@ -163,6 +185,7 @@ export function ProjectsView({ rows, canManage }: { rows: Row[]; canManage: bool
           onClose={() => setOpen(null)}
         />
       )}
+      {importing && <ProjectImportModal onClose={() => setImporting(false)} />}
     </>
   );
 }

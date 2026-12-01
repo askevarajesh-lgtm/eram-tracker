@@ -1,5 +1,5 @@
 import { getViewer } from "@/lib/session";
-import { buildWorkbook, buildTasksWorkbook } from "@/server/export";
+import { buildWorkbook, buildTasksWorkbook, buildDevelopersWorkbook, buildProjectsWorkbook, buildCompaniesWorkbook } from "@/server/export";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,6 +22,39 @@ export async function GET(req: Request) {
       priority: url.searchParams.get("priority") || undefined,
     };
     const { buffer, fileName } = await buildTasksWorkbook(filters, template);
+    return new Response(new Uint8Array(buffer), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (mod === "developers") {
+    const { buffer, fileName } = await buildDevelopersWorkbook(template);
+    return new Response(new Uint8Array(buffer), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (mod === "projects") {
+    const { buffer, fileName } = await buildProjectsWorkbook(template);
+    return new Response(new Uint8Array(buffer), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (mod === "companies") {
+    const { buffer, fileName } = await buildCompaniesWorkbook(template);
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

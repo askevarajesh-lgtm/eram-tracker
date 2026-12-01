@@ -32,9 +32,73 @@ export const importTask = z.object({
   notes: str,
 });
 
-export const importDeveloper = z.object({ name: z.string().min(1).max(100), title: str, email: str, skills: str });
+export const importDeveloper = z.object({
+  name: z.string().min(1).max(100),
+  title: str,
+  email: str,
+  whatsapp: str,
+  skills: str,
+});
 
-export const importCompany = z.object({ name: z.string().min(1).max(200), country: str, code: str, branches: z.array(z.string().max(100)).max(50).default([]) });
+export const importDevelopersPayload = z.object({
+  file: z.string().max(300),
+  sheet: z.string().max(300).default(""),
+  developers: z.array(importDeveloper).max(2000).default([]),
+});
+export type ImportDeveloper = z.infer<typeof importDeveloper>;
+export type ImportDevelopersPayload = z.input<typeof importDevelopersPayload>;
+export type DeveloperImportPreview = {
+  total: number;
+  create: number;
+  update: number;
+  changes: { index: number; kind: "create" | "update" }[];
+};
+
+export const importProject = z.object({
+  name: z.string().min(1).max(120),
+  code: z.string().max(8).default(""),
+  fullName: str,
+  phase: str,
+  target: str,
+  lead: str,
+});
+
+export const importProjectsPayload = z.object({
+  file: z.string().max(300),
+  sheet: z.string().max(300).default(""),
+  projects: z.array(importProject).max(2000).default([]),
+});
+export type ImportProject = z.infer<typeof importProject>;
+export type ImportProjectsPayload = z.input<typeof importProjectsPayload>;
+export type ProjectImportPreview = {
+  total: number;
+  create: number;
+  update: number;
+  changes: { index: number; kind: "create" | "update" }[];
+};
+
+export const importCompany = z.object({
+  name: z.string().min(1).max(200),
+  country: str,
+  code: z.string().max(8).default(""),
+  sapDb: str,
+  branches: z.array(z.string().max(100)).max(50).default([]),
+  notes: str,
+});
+
+export const importCompaniesPayload = z.object({
+  file: z.string().max(300),
+  sheet: z.string().max(300).default(""),
+  companies: z.array(importCompany).max(2000).default([]),
+});
+export type ImportCompany = z.infer<typeof importCompany>;
+export type ImportCompaniesPayload = z.input<typeof importCompaniesPayload>;
+export type CompanyImportPreview = {
+  total: number;
+  create: number;
+  update: number;
+  changes: { index: number; kind: "create" | "update" }[];
+};
 
 export const importLicence = z.object({
   software: z.string().min(1).max(100),

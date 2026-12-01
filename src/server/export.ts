@@ -312,3 +312,246 @@ export async function buildTasksWorkbook(
   const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
   return { buffer: buf, fileName };
 }
+
+/** Developer-specific Excel export and upload template. */
+export async function buildDevelopersWorkbook(
+  template = false,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const wb = XLSX.utils.book_new();
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  if (template) {
+    const devHeader = ["Name", "Role", "Email", "WhatsApp", "Skills"];
+    const example: Row[] = [
+      {
+        Name: "(developer name)",
+        Role: "SAP B1 Developer",
+        Email: "developer@example.com",
+        WhatsApp: "+97455501234",
+        Skills: "SAP B1 SDK, SQL, Crystal Reports",
+      },
+    ];
+    XLSX.utils.book_append_sheet(wb, sheet(example, devHeader), "Developers");
+
+    const helpRows: (string | number)[][] = [
+      ["Developers Upload Guide & Column Reference"],
+      [],
+      ["Column", "Instructions"],
+      ["Name", "Required. Full name of the developer. Matched case-insensitively on re-upload."],
+      ["Role", "Optional. Job title or role (e.g. SAP B1 Developer, Full Stack Developer)."],
+      ["Email", "Optional. Valid email address. Also used to match existing developers on re-upload."],
+      ["WhatsApp", "Optional. WhatsApp / phone number with country code (e.g. +97455501234)."],
+      ["Skills", "Optional. Comma-separated list of technical skills or modules."],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(helpRows), "Allowed Values");
+
+    const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+    return { buffer: buf, fileName: "Developers_Upload_Template.xlsx" };
+  }
+
+  const developers = await db.developer.findMany({
+    orderBy: { name: "asc" },
+    include: {
+      account: { select: { email: true } },
+      tasks: { include: { task: { select: { status: true, dueDate: true } } } },
+    },
+  });
+
+  const today = new Date(dateStr);
+  const devHeader = [
+    "Name",
+    "Role",
+    "Email",
+    "WhatsApp",
+    "Skills",
+    "Sign-in Account",
+    "Open Tasks",
+    "Completed",
+    "Overdue",
+    "Total Tasks",
+  ];
+  const devRows: Row[] = developers.map(d => {
+    const list = d.tasks.map(t => t.task);
+    const open = list.filter(t => t.status !== "done").length;
+    const completed = list.filter(t => t.status === "done").length;
+    const overdue = list.filter(t => t.status !== "done" && t.dueDate && t.dueDate < today).length;
+    return {
+      Name: d.name,
+      Role: d.title,
+      Email: d.email,
+      WhatsApp: d.whatsapp,
+      Skills: d.skills,
+      "Sign-in Account": d.account?.email ?? "",
+      "Open Tasks": open,
+      Completed: completed,
+      Overdue: overdue,
+      "Total Tasks": list.length,
+    };
+  });
+
+  XLSX.utils.book_append_sheet(wb, sheet(devRows, devHeader), "Developers");
+  const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+  return { buffer: buf, fileName: `Developers_${dateStr}.xlsx` };
+}
+
+/** Project-specific Excel export and upload template. */
+export async function buildProjectsWorkbook(
+  template = false,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const wb = XLSX.utils.book_new();
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  if (template) {
+    const projHeader = ["Name", "Code", "Full Name", "Phase", "Target", "Lead"];
+    const example: Row[] = [
+      {
+        Name: "(project name)",
+        Code: "PRJ",
+        "Full Name": "Example Project Full Name",
+        Phase: "Build",
+        Target: "Q2 2026",
+        Lead: "Tech Lead Name",
+      },
+    ];
+    XLSX.utils.book_append_sheet(wb, sheet(example, projHeader), "Projects");
+
+    const helpRows: (string | number)[][] = [
+      ["Projects Upload Guide & Column Reference"],
+      [],
+      ["Column", "Instructions"],
+      ["Name", "Required. Project or system name (e.g. SAP B1, ERAM HCM). Matched case-insensitively on re-upload."],
+      ["Code", "Optional. Short code up to 8 characters (e.g. SAP, HCM). Auto-generated from Name if omitted. Also used to match existing projects."],
+      ["Full Name", "Optional. Full descriptive name or scope."],
+      ["Phase", "Optional. Current project phase (e.g. Build, UAT, Live)."],
+      ["Target", "Optional. Target delivery date or milestone (e.g. Q2 2026, 3 Months)."],
+      ["Lead", "Optional. Project or technical lead name."],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(helpRows), "Allowed Values");
+
+    const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+    return { buffer: buf, fileName: "Projects_Upload_Template.xlsx" };
+  }
+
+  const [projects, counts] = await Promise.all([
+    db.project.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    db.task.groupBy({ by: ["projectId", "status"], _count: true }),
+  ]);
+
+  const projHeader = [
+    "Name",
+    "Code",
+    "Full Name",
+    "Phase",
+    "Target",
+    "Lead",
+    "Total Tasks",
+    "Delivered Tasks",
+    "Completion %",
+  ];
+  const projRows: Row[] = projects.map(p => {
+    const c = counts.filter(x => x.projectId === p.id);
+    const total = c.reduce((a, x) => a + x._count, 0);
+    const done = c.find(x => x.status === "done")?._count ?? 0;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    return {
+      Name: p.name,
+      Code: p.code,
+      "Full Name": p.fullName,
+      Phase: p.phase,
+      Target: p.target,
+      Lead: p.lead,
+      "Total Tasks": total,
+      "Delivered Tasks": done,
+      "Completion %": pct,
+    };
+  });
+
+  XLSX.utils.book_append_sheet(wb, sheet(projRows, projHeader), "Projects");
+  const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+  return { buffer: buf, fileName: `Projects_${dateStr}.xlsx` };
+}
+
+/** Clients / Companies-specific Excel export and upload template. */
+export async function buildCompaniesWorkbook(
+  template = false,
+): Promise<{ buffer: Buffer; fileName: string }> {
+  const wb = XLSX.utils.book_new();
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  if (template) {
+    const compHeader = ["Country", "Company", "Code", "SAP DB", "Branch-1", "Branch-2", "Branch-3", "Branch-4", "Notes"];
+    const example: Row[] = [
+      {
+        Country: "KSA",
+        Company: "(company name)",
+        Code: "ECL",
+        "SAP DB": "SBO_ECL_PROD",
+        "Branch-1": "MPD",
+        "Branch-2": "SMP",
+        "Branch-3": "",
+        "Branch-4": "",
+        Notes: "Subsidiary company",
+      },
+    ];
+    XLSX.utils.book_append_sheet(wb, sheet(example, compHeader), "Companies");
+
+    const helpRows: (string | number)[][] = [
+      ["Companies / Clients Upload Guide & Column Reference"],
+      [],
+      ["Column", "Instructions"],
+      ["Company", "Required. Company or client name. Matched case-insensitively with Country (or Code) on re-upload."],
+      ["Country", "Optional. Country or operating region (e.g. KSA, UAE, India)."],
+      ["Code", "Optional. Short code up to 8 characters (e.g. ECL, EAM)."],
+      ["SAP DB", "Optional. SAP B1 company database name."],
+      ["Branch-1, Branch-2…", "Optional. Put each branch in Branch-1, Branch-2, etc. (or use a single comma-separated 'Branches' column)."],
+      ["Notes", "Optional. General remarks or notes."],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(helpRows), "Allowed Values");
+
+    const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+    return { buffer: buf, fileName: "Companies_Upload_Template.xlsx" };
+  }
+
+  const [companies, records, openTasks] = await Promise.all([
+    db.company.findMany({ orderBy: [{ country: "asc" }, { sortOrder: "asc" }, { name: "asc" }] }),
+    db.accessRecord.findMany({ select: { companyId: true, licences: { select: { licenceId: true } } } }),
+    db.task.groupBy({ by: ["companyId"], where: { status: { not: "done" } }, _count: true }),
+  ]);
+
+  const maxB = Math.max(4, ...companies.map(c => c.branches.length));
+  const branchCols = Array.from({ length: maxB }, (_, i) => `Branch-${i + 1}`);
+  const compHeader = [
+    "Country",
+    "Company",
+    "Code",
+    "Holding Company",
+    "SAP DB",
+    ...branchCols,
+    "People",
+    "Licences Held",
+    "Open Dev Items",
+    "Notes",
+  ];
+
+  const compRows: Row[] = companies.map(c => {
+    const compRecs = records.filter(r => r.companyId === c.id);
+    const licencesHeld = compRecs.reduce((a, r) => a + r.licences.length, 0);
+    const openDev = openTasks.find(g => g.companyId === c.id)?._count ?? 0;
+    return {
+      Country: c.country,
+      Company: c.name,
+      Code: c.code,
+      "Holding Company": c.holding ? "Yes" : "No",
+      "SAP DB": c.sapDb,
+      ...Object.fromEntries(branchCols.map((col, i) => [col, c.branches[i] ?? ""])),
+      People: compRecs.length,
+      "Licences Held": licencesHeld,
+      "Open Dev Items": openDev,
+      Notes: c.notes,
+    };
+  });
+
+  XLSX.utils.book_append_sheet(wb, sheet(compRows, compHeader), "Companies");
+  const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
+  return { buffer: buf, fileName: `Companies_${dateStr}.xlsx` };
+}

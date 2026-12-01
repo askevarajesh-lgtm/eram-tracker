@@ -1,9 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { Upload, Download } from "lucide-react";
 import { AntTable, type ColumnsType } from "@/components/ui/antd";
 import { EntityEditor, type FieldDef } from "@/components/ui/EntityEditor";
+import { RecordActions } from "@/components/ui/RecordActions";
+import { toast } from "@/components/ui/Toaster";
 import { deleteDeveloper, saveDeveloper } from "@/server/developers";
+import { DeveloperDetailModal } from "./DeveloperDetailModal";
+import { DeveloperImportModal } from "./DeveloperImportModal";
 
 type Row = { id: string; name: string; title: string; email: string; whatsapp: string; skills: string; account: string; open: number; done: number };
 type Form = { name: string; title: string; email: string; whatsapp: string; skills: string };
@@ -18,15 +23,37 @@ const FIELDS: FieldDef<Form>[] = [
 
 export function DevelopersView({ rows, canManage }: { rows: Row[]; canManage: boolean }) {
   const [open, setOpen] = useState<Row | "new" | null>(null);
+  const [viewing, setViewing] = useState<Row | null>(null);
+  const [importing, setImporting] = useState(false);
   const cur = open && open !== "new" ? open : null;
 
   return (
     <>
-      {canManage && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-          <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add developer</button>
-        </div>
-      )}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        {canManage && (
+          <button
+            className="btn"
+            type="button"
+            title="Upload developers from Excel or CSV"
+            onClick={() => setImporting(true)}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <Upload size={14} />
+            <span>Upload</span>
+          </button>
+        )}
+        <a
+          className="btn"
+          href="/api/export?module=developers"
+          download
+          title="Download developers as Excel"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}
+        >
+          <Download size={14} />
+          <span>Download Excel</span>
+        </a>
+        {canManage && <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add developer</button>}
+      </div>
       {(() => {
         const columns: ColumnsType<Row> = [
           {
@@ -75,6 +102,38 @@ export function DevelopersView({ rows, canManage }: { rows: Row[]; canManage: bo
             className: "num",
             align: "right",
           },
+          {
+            title: "Actions",
+            key: "actions",
+            align: "right",
+            width: 110,
+            render: (_: unknown, r: Row) => {
+              const totalTasks = r.open + r.done;
+              return (
+                <RecordActions
+                  onView={() => setViewing(r)}
+                  onEdit={canManage ? () => setOpen(r) : undefined}
+                  onDelete={
+                    canManage
+                      ? async () => {
+                          const res = await deleteDeveloper(r.id);
+                          if (!res.ok) toast(res.error ?? "Failed to remove developer");
+                          else toast(`Developer ${r.name} removed`);
+                        }
+                      : undefined
+                  }
+                  deleteConfirmTitle={`Remove developer ${r.name}?`}
+                  deleteConfirmMessage={
+                    totalTasks > 0
+                      ? `${r.name} is currently assigned to ${totalTasks} task(s). Reassign or remove their tasks first.`
+                      : `Are you sure you want to remove ${r.name}? This action cannot be undone.`
+                  }
+                  canEdit={canManage}
+                  canDelete={canManage}
+                />
+              );
+            },
+          },
         ];
 
         return (
@@ -82,13 +141,25 @@ export function DevelopersView({ rows, canManage }: { rows: Row[]; canManage: bo
             dataSource={rows}
             columns={columns}
             rowKey="id"
-            onRowClick={canManage ? r => setOpen(r) : undefined}
+            onRowClick={r => setViewing(r)}
             emptyTitle="No developers yet"
             emptyDescription="Add the people who build and maintain the software."
             emptyAction={canManage ? <button className="btn primary" type="button" onClick={() => setOpen("new")}>+ Add developer</button> : undefined}
           />
         );
       })()}
+      {viewing && (
+        <DeveloperDetailModal
+          developer={viewing}
+          canManage={canManage}
+          onEdit={() => {
+            const d = viewing;
+            setViewing(null);
+            setOpen(d);
+          }}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {open && (
         <EntityEditor<Form>
           key={cur?.id ?? "new"}
@@ -102,6 +173,7 @@ export function DevelopersView({ rows, canManage }: { rows: Row[]; canManage: bo
           onClose={() => setOpen(null)}
         />
       )}
+      {importing && <DeveloperImportModal onClose={() => setImporting(false)} />}
     </>
   );
 }

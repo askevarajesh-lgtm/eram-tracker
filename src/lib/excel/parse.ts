@@ -59,7 +59,13 @@ export function parseWorkbook(wb: WorkBook, utils: Utils, fileName: string): Par
   // ---- developers
   const developers = rows(devSheet).map(r => {
     const gt = getter(r);
-    return { name: text(gt("name", "developer")), title: text(gt("role", "title")), email: text(gt("email")), skills: text(gt("skills")) };
+    return {
+      name: text(gt("name", "developer", "developername", "fullname")),
+      title: text(gt("role", "title", "position", "designation")),
+      email: text(gt("email", "emailaddress", "mail")),
+      whatsapp: text(gt("whatsapp", "phone", "mobile", "contact")),
+      skills: text(gt("skills", "skill", "techstack", "expertise")),
+    };
   }).filter(d => d.name && d.name !== "(developer name)");
 
   // ---- companies
@@ -67,7 +73,14 @@ export function parseWorkbook(wb: WorkBook, utils: Utils, fileName: string): Par
     const gt = getter(r);
     const numbered = Object.keys(r).filter(k => /^branch/i.test(k.trim()) && norm(k) !== "branches").map(k => text(r[k])).filter(Boolean);
     const listed = text(gt("branches")).split(",").map(x => x.trim()).filter(Boolean);
-    return { name: text(gt("company", "companyname", "name")), country: text(gt("country")), code: text(gt("code", "shortcode")), branches: [...numbered, ...listed] };
+    return {
+      name: text(gt("company", "companyname", "name")),
+      country: text(gt("country")),
+      code: text(gt("code", "shortcode")).toUpperCase().slice(0, 8),
+      sapDb: text(gt("sapdb", "sapb1db", "database", "db")),
+      branches: [...new Set([...numbered, ...listed])],
+      notes: text(gt("notes", "remarks", "comments")),
+    };
   }).filter(c => c.name && c.name !== "(company name)");
 
   // ---- licences
@@ -105,4 +118,103 @@ export function parseWorkbook(wb: WorkBook, utils: Utils, fileName: string): Par
     file: fileName, sheet: taskSheet ?? "", tasks, developers, companies, licences, accessRecords,
     shifted, unmapped: headers.filter(h => !Object.values(map).includes(h)), accessSheet: accessSheet ?? "",
   };
+}
+
+const DEV_KNOWN_HEADERS = new Set([
+  "name", "developer", "developername", "fullname",
+  "role", "title", "position", "designation",
+  "email", "emailaddress", "mail",
+  "whatsapp", "phone", "mobile", "contact",
+  "skills", "skill", "techstack", "expertise",
+]);
+
+export function parseDevelopersWorkbook(wb: WorkBook, utils: Utils, fileName: string) {
+  const names = wb.SheetNames;
+  const sheetName = names.find(n => /^developers?$|^team$|^resources?$/i.test(n.trim())) ?? names[0] ?? "";
+  const rawRows = sheetName ? utils.sheet_to_json<Row>(wb.Sheets[sheetName], { defval: "", raw: false }) : [];
+  const headers = rawRows.length ? Object.keys(rawRows[0]) : [];
+  const unmapped = headers.filter(h => !DEV_KNOWN_HEADERS.has(norm(h)));
+
+  const developers = rawRows.map(r => {
+    const gt = getter(r);
+    return {
+      name: text(gt("name", "developer", "developername", "fullname")).replace(/\s+/g, " "),
+      title: text(gt("role", "title", "position", "designation")),
+      email: text(gt("email", "emailaddress", "mail")),
+      whatsapp: text(gt("whatsapp", "phone", "mobile", "contact")),
+      skills: text(gt("skills", "skill", "techstack", "expertise")),
+    };
+  }).filter(d => d.name && d.name !== "(developer name)");
+
+  return { file: fileName, sheet: sheetName, developers, unmapped };
+}
+
+const PROJ_KNOWN_HEADERS = new Set([
+  "name", "project", "projectname", "system", "systemname",
+  "code", "projectcode", "shortcode", "key",
+  "fullname", "description", "scopedescription", "scope",
+  "phase", "stage", "status",
+  "target", "targetdelivery", "golive", "deadline",
+  "lead", "projectlead", "techlead", "owner",
+]);
+
+export function parseProjectsWorkbook(wb: WorkBook, utils: Utils, fileName: string) {
+  const names = wb.SheetNames;
+  const sheetName = names.find(n => /^projects?$|^systems?$|^modules?$/i.test(n.trim())) ?? names[0] ?? "";
+  const rawRows = sheetName ? utils.sheet_to_json<Row>(wb.Sheets[sheetName], { defval: "", raw: false }) : [];
+  const headers = rawRows.length ? Object.keys(rawRows[0]) : [];
+  const unmapped = headers.filter(h => !PROJ_KNOWN_HEADERS.has(norm(h)));
+
+  const projects = rawRows.map(r => {
+    const gt = getter(r);
+    return {
+      name: text(gt("name", "project", "projectname", "system", "systemname")).replace(/\s+/g, " "),
+      code: text(gt("code", "projectcode", "shortcode", "key")).toUpperCase().slice(0, 8),
+      fullName: text(gt("fullname", "description", "scopedescription", "scope")),
+      phase: text(gt("phase", "stage", "status")),
+      target: text(gt("target", "targetdelivery", "golive", "deadline")),
+      lead: text(gt("lead", "projectlead", "techlead", "owner")),
+    };
+  }).filter(p => p.name && p.name !== "(project name)");
+
+  return { file: fileName, sheet: sheetName, projects, unmapped };
+}
+
+const COMP_KNOWN_HEADERS = new Set([
+  "company", "companyname", "name", "client", "clientname",
+  "country", "region",
+  "code", "shortcode", "companycode",
+  "sapdb", "sapb1db", "sapb1companydatabase", "database", "db",
+  "branches", "branch", "divisions", "locations",
+  "notes", "remarks", "comments",
+]);
+
+export function parseCompaniesWorkbook(wb: WorkBook, utils: Utils, fileName: string) {
+  const names = wb.SheetNames;
+  const sheetName = names.find(n => /^compan|^clients?$/i.test(n.trim())) ?? names[0] ?? "";
+  const rawRows = sheetName ? utils.sheet_to_json<Row>(wb.Sheets[sheetName], { defval: "", raw: false }) : [];
+  const headers = rawRows.length ? Object.keys(rawRows[0]) : [];
+  const unmapped = headers.filter(h => !COMP_KNOWN_HEADERS.has(norm(h)) && !/^branch/i.test(h.trim()));
+
+  const companies = rawRows.map(r => {
+    const gt = getter(r);
+    const numbered = Object.keys(r)
+      .filter(k => /^branch/i.test(k.trim()) && norm(k) !== "branches")
+      .map(k => text(r[k]))
+      .filter(Boolean);
+    const listed = text(gt("branches", "branch", "divisions", "locations"))
+      .split(",")
+      .map(x => x.trim())
+      .filter(Boolean);
+    return {
+      name: text(gt("company", "companyname", "name", "client", "clientname")).replace(/\s+/g, " "),
+      country: text(gt("country", "region")),
+      code: text(gt("code", "shortcode", "companycode")).toUpperCase().slice(0, 8),
+      sapDb: text(gt("sapdb", "sapb1db", "sapb1companydatabase", "database", "db")),
+      branches: [...new Set([...numbered, ...listed])],
+      notes: text(gt("notes", "remarks", "comments")),
+    };
+  }).filter(c => c.name && c.name !== "(company name)");
+
+  return { file: fileName, sheet: sheetName, companies, unmapped };
 }
