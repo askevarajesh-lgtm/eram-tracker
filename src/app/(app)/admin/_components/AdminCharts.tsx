@@ -237,36 +237,38 @@ export function CompanyBarChart({
       {!top.length ? (
         <p className="muted" style={{ fontSize: 13, margin: 0 }}>No subsidiary companies recorded yet.</p>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${top.length}, minmax(70px, 1fr))`, gap: 14, alignItems: "end", paddingTop: 10 }}>
-          {top.map(c => (
-            <div key={c.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: 96 }}>
-                {[
-                  { val: c.users, color: "var(--accent)", label: "People" },
-                  { val: c.licencesHeld, color: "var(--info)", label: "Licences" },
-                  { val: c.devItems, color: "var(--warn)", label: "Open dev" },
-                ].map((bar, idx) => {
-                  const barH = Math.max(bar.val > 0 ? 8 : 3, Math.round((bar.val / maxVal) * 88));
-                  return (
-                    <div
-                      key={idx}
-                      title={`${c.name} · ${bar.label}: ${bar.val}`}
-                      style={{
-                        width: 12,
-                        height: barH,
-                        borderRadius: "4px 4px 2px 2px",
-                        background: bar.val > 0 ? bar.color : "var(--line)",
-                        transition: "height 0.2s ease",
-                      }}
-                    />
-                  );
-                })}
+        <div style={{ width: "100%", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${top.length}, minmax(70px, 1fr))`, gap: 14, alignItems: "end", paddingTop: 10 }}>
+            {top.map(c => (
+              <div key={c.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: 96 }}>
+                  {[
+                    { val: c.users, color: "var(--accent)", label: "People" },
+                    { val: c.licencesHeld, color: "var(--info)", label: "Licences" },
+                    { val: c.devItems, color: "var(--warn)", label: "Open dev" },
+                  ].map((bar, idx) => {
+                    const barH = Math.max(bar.val > 0 ? 8 : 3, Math.round((bar.val / maxVal) * 88));
+                    return (
+                      <div
+                        key={idx}
+                        title={`${c.name} · ${bar.label}: ${bar.val}`}
+                        style={{
+                          width: 12,
+                          height: barH,
+                          borderRadius: "4px 4px 2px 2px",
+                          background: bar.val > 0 ? bar.color : "var(--line)",
+                          transition: "height 0.2s ease",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--fg)", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
+                  {c.name}
+                </div>
               </div>
-              <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--fg)", textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>
-                {c.name}
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </div>

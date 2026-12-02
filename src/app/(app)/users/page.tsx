@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireViewer } from "@/lib/session";
@@ -7,6 +6,7 @@ import { canManage } from "@/lib/permissions";
 import { projectColor } from "@/lib/constants";
 import { companiesWithBranches, licencePools } from "@/server/queries";
 import { UrlFilters } from "@/components/ui/UrlFilters";
+import { AccessKpiCards } from "./_components/AccessKpiCards";
 import { AccessView } from "./_components/AccessView";
 import type { AccessRow } from "./_components/types";
 
@@ -57,14 +57,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <p className="eyebrow">Register of people in the companies · which software they can use, and on which licence. These people don't sign in to this tracker.</p>
-      <div className="modgrid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(170px,1fr))", marginBottom: 16 }}>
-        {projectsWithColor.map(p => (
-          <Link key={p.id} href={sp.app === p.id ? "/users" : `/users?app=${p.id}`} className="mod" style={{ ["--mc" as string]: p.color, textDecoration: "none", color: "inherit", outline: sp.app === p.id ? "2px solid var(--mc)" : undefined }}>
-            <h3>{p.name}<span className="pct">{p.count}</span></h3>
-            <div className="meta"><span>{p.count === 1 ? "person" : "people"} with access</span></div>
-          </Link>
-        ))}
-      </div>
+      <AccessKpiCards
+        projects={projectsWithColor}
+        pools={pools}
+        totalPeople={total}
+        activeAppId={sp.app}
+      />
       <UrlFilters
         search={{ placeholder: "Search name, email, branch, licence…" }}
         selects={[

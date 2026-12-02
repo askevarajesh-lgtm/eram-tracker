@@ -159,8 +159,8 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
 
       <CompanyBarChart companies={subs} />
 
-      <div className="grouph" style={{ marginTop: 28 }}>
-        <h2 className="sec" style={{ margin: 0, flex: 1 }}>Licence position <span className="muted" style={{ font: "500 12px var(--body)" }}>business-user licences count business users only</span></h2>
+      <div className="grouph" style={{ marginTop: 28, flexWrap: "wrap", gap: 8 }}>
+        <h2 className="sec" style={{ margin: 0, flex: "1 1 200px" }}>Licence position <span className="muted" style={{ font: "500 12px var(--body)" }}>business-user licences count business users only</span></h2>
         <Link className="btn" href="/licences">Manage licences</Link>
       </div>
       {!software.length ? <Empty title="No licences recorded" action={<Link className="btn primary" href="/licences?new=1">+ Add licence</Link>}>Add the licences you own for SAP B1 and other software.</Empty> : (
@@ -170,9 +170,9 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
             const proj = list.find(p => p.projectId);
             return (
               <div key={sw} style={{ minWidth: 0 }}>
-                <div className="grouph" style={{ margin: "0 0 8px" }}>
+                <div className="grouph" style={{ margin: "0 0 8px", flexWrap: "wrap", gap: 8 }}>
                   <span className="mtag" style={{ ["--mc" as string]: proj ? projectColor(proj.projectName) : "var(--other)" }}>{sw}</span>
-                  <div style={{ flex: 1 }}><Utilisation assigned={list.reduce((a, p) => a + p.assigned, 0)} total={list.reduce((a, p) => a + p.quantity, 0)} /></div>
+                  <div style={{ flex: "1 1 160px", minWidth: 0 }}><Utilisation assigned={list.reduce((a, p) => a + p.assigned, 0)} total={list.reduce((a, p) => a + p.quantity, 0)} /></div>
                 </div>
                 <Summary pools={list} />
               </div>
@@ -217,9 +217,9 @@ export function AdminView({ data, canManage }: { data: AdminData; canManage: boo
             {canManage && <button className="btn primary" type="button" onClick={() => setEdit("new")}>+ Add company</button>}
           </div>
       {data.holding && (
-        <div className="banner" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div className="banner" style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <span><b>{data.holding.name}</b> is the holding company: {subs.length} companies in {kpis.countries} countries.</span>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button className="btn" type="button" onClick={() => setViewing(data.companies.find(c => c.id === data.holding!.id)!)}>View holding</button>
             {canManage && <button className="btn" type="button" onClick={() => setEdit(data.companies.find(c => c.id === data.holding!.id)!)}>Edit holding</button>}
           </div>

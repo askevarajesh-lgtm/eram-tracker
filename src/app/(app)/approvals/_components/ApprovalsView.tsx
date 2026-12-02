@@ -475,13 +475,9 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
       {/* 2nd ROW: Recent Decisions (Moved to 2nd row as requested) */}
       <section
         aria-label="Recent Decisions Audit Log"
+        className="ap-section"
         style={{
           marginBottom: 28,
-          background: "var(--surface)",
-          border: "1px solid var(--line)",
-          borderRadius: 14,
-          padding: "18px 20px",
-          boxShadow: "0 1px 4px rgba(15, 26, 42, 0.04)",
         }}
       >
         <div
@@ -519,8 +515,8 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
           </div>
 
           {/* Decision filters & search */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div className="seg">
+          <div className="ap-toolbar-controls">
+            <div className="seg ap-seg">
               <button
                 type="button"
                 aria-pressed={historyFilter === "all"}
@@ -549,7 +545,7 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
               </button>
             </div>
 
-            <div style={{ minWidth: 180, maxWidth: 240 }}>
+            <div className="ap-search-box">
               <AntInput
                 placeholder="Search decisions…"
                 value={historySearch}
@@ -581,12 +577,8 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
       {/* 3rd / LAST ROW: Pending Approvals Queue & "All Approvals Caught Up!" */}
       <section
         aria-label="Pending Approvals Queue"
+        className="ap-section"
         style={{
-          background: "var(--surface)",
-          border: "1px solid var(--line)",
-          borderRadius: 14,
-          padding: "18px 20px",
-          boxShadow: "0 1px 4px rgba(15, 26, 42, 0.04)",
           marginBottom: 24,
         }}
       >
@@ -651,8 +643,8 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
           </div>
 
           {/* Right Controls: Search & Layout Mode */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ minWidth: 190, maxWidth: 260 }}>
+          <div className="ap-toolbar-controls">
+            <div className="ap-search-box ap-search-box-wide">
               <AntInput
                 placeholder="Search pending queue…"
                 value={queueSearch}
@@ -721,13 +713,7 @@ export function ApprovalsView({ queue, history, developers, canManage }: Props) 
             canManage={canManage}
           />
         ) : viewMode === "cards" ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))",
-              gap: 14,
-            }}
-          >
+          <div className="ap-cards-grid">
             {filteredQueue.map((item) => (
               <ApprovalCard
                 key={item.kind + item.id}

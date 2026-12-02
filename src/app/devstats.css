@@ -8,12 +8,63 @@
   flex-direction: column;
   gap: 22px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   margin-top: 4px;
 }
 
 /* Enforce rigid SVG sizing across the entire dashboard to prevent blowout */
 .ds-container svg {
   flex-shrink: 0;
+}
+
+/* Reminder Banner */
+.ds-reminder-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 26, 42, 0.04);
+  flex-wrap: wrap;
+}
+
+.ds-reminder-approval-text {
+  font-weight: 600;
+  color: var(--fg);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ds-reminder-approval-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-dev-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.ds-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 2px 4px;
+  gap: 2px;
+  max-width: 100%;
 }
 
 /* --------------------------------------------------------------------------
@@ -434,12 +485,14 @@ a.ds-kpi-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .ds-chart-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -459,7 +512,8 @@ a.ds-kpi-card {
 .ds-chart-metrics {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ds-chart-metric-pill {
@@ -617,6 +671,7 @@ a.ds-kpi-card {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
+  min-width: 0;
 }
 
 .ds-project-card::before {
@@ -735,6 +790,7 @@ a.ds-kpi-card {
   flex-direction: column;
   gap: 12px;
   position: relative;
+  min-width: 0;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -976,6 +1032,8 @@ a.ds-kpi-card {
   border-radius: 14px;
   box-shadow: 0 1px 3px rgba(15, 26, 42, 0.04);
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ds-heatmap-head {
@@ -984,16 +1042,19 @@ a.ds-kpi-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .ds-heatmap-scroll {
   overflow-x: auto;
   width: 100%;
+  -webkit-overflow-scrolling: touch;
 }
 
 .ds-heatmap-table {
   width: 100%;
+  min-width: 720px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed; /* Guarantees mathematically aligned columns */
@@ -1195,12 +1256,14 @@ a.ds-kpi-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .ds-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1304,4 +1367,134 @@ a.ds-kpi-card {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   9. Mobile & Tablet Responsive Overrides
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  .ds-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .ds-toolbar-center {
+    max-width: 100%;
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .ds-toolbar-right {
+    width: 100%;
+  }
+
+  .ds-toolbar-right .ds-btn {
+    flex: 1 1 auto;
+  }
+
+  .ds-th-dev,
+  .ds-td-dev {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: 2px 0 6px -2px rgba(15, 26, 42, 0.08);
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-container {
+    gap: 16px;
+  }
+
+  .ds-reminder-banner {
+    padding: 10px;
+  }
+
+  .ds-reminder-row {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+
+  .ds-reminder-approval-text span {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.35;
+  }
+
+  .ds-reminder-extend-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ds-kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ds-kpi-card {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .ds-kpi-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .ds-kpi-val {
+    font-size: 21px;
+  }
+
+  .ds-kpi-label {
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 12px;
+  }
+
+  .ds-kpi-footer {
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .ds-chart-card,
+  .ds-panel-card {
+    padding: 14px;
+  }
+
+  .ds-devs-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .ds-dev-card {
+    padding: 14px;
+  }
+
+  .ds-dev-header {
+    flex-wrap: wrap;
+  }
+
+  .ds-filter-tabs {
+    width: 100%;
+  }
+
+  .ds-filter-tabs .ds-preset-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 8px;
+  }
+
+  .ds-heatmap-head {
+    padding: 12px 14px;
+  }
+
+  .ds-th-dev,
+  .ds-td-dev {
+    padding: 10px 12px;
+    min-width: 140px;
+  }
 }

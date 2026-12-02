@@ -102,7 +102,7 @@ export function ApprovalDetailModal({
       canEdit={false}
       canDelete={false}
       extraFooter={
-        <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", justifyContent: "space-between", flexWrap: "wrap" }}>
           <Link
             href={item.href}
             className="btn"

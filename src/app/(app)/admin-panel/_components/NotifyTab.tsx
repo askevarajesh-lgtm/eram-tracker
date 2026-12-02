@@ -452,11 +452,12 @@ export function NotifyTab({ notify, developers }: Props) {
                 />
               </div>
             </div>
-            <div style={{ padding: 0 }}>
+            <div style={{ padding: 0, minWidth: 0, maxWidth: "100%" }}>
               <AntTable
                 dataSource={filteredDevs}
                 columns={devColumns}
                 rowKey="id"
+                scroll={{ x: "max-content" }}
                 pagination={false}
                 emptyTitle={devQuery ? "No matching developers" : "No developers yet"}
                 emptyDescription={devQuery ? "Try clearing your search filter." : "Developers added to the team will appear here."}

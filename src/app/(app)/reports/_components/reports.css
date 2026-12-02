@@ -4,6 +4,8 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Action & Filter Toolbar */
@@ -55,9 +57,35 @@
   }
 }
 
-@media (max-width: 580px) {
+@media (max-width: 640px) {
   .rep-kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .rep-kpi {
+    padding: 12px;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .rep-kpi-ico {
+    width: 30px;
+    height: 30px;
+  }
+
+  .rep-kpi-body {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .rep-kpi-val {
+    font-size: 22px;
+  }
+
+  .rep-kpi-foot {
+    flex-wrap: wrap;
+    gap: 4px;
   }
 }
 
@@ -184,6 +212,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .rep-card-head {
@@ -654,4 +683,49 @@
   height: 9px;
   border-radius: 3px;
   flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .rep-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .rep-toolbar-left,
+  .rep-toolbar-right {
+    width: 100%;
+  }
+
+  .rep-toolbar-left .filters {
+    width: 100%;
+  }
+
+  .rep-toolbar-right .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .rep-card {
+    padding: 14px;
+  }
+
+  .rep-donut-layout {
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .rep-dev-list {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .rep-ms-item {
+    flex-wrap: wrap;
+  }
+
+  .rep-proj-stats {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

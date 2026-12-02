@@ -117,7 +117,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
 
   return (
     <>
-      <div className="filters">
+      <div className="filters plan-filters">
         <SegLinks
           base="/plan"
           param="tab"
@@ -157,8 +157,8 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
             ],
           ]}
         />
-        <span style={{ flex: 1 }} />
-        {canAdd && <button className="btn primary" type="button" onClick={() => update({ new: "1", edit: null })}>+ {NEW_LABEL[tab]}</button>}
+        <span className="plan-filters-spacer" style={{ flex: 1 }} />
+        {canAdd && <button className="btn primary plan-add-btn" type="button" onClick={() => update({ new: "1", edit: null })}>+ {NEW_LABEL[tab]}</button>}
       </div>
 
       {tab === "milestones" && (!data.milestones.length
@@ -177,7 +177,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
               dataIndex: "target",
               key: "target",
               className: "mono",
-              render: (target: string) => fmtDay(target),
+              render: (target: string) => <span style={{ whiteSpace: "nowrap" }}>{fmtDay(target)}</span>,
             },
             {
               title: "Status",
@@ -189,7 +189,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
               dataIndex: "doneOn",
               key: "doneOn",
               className: "mono",
-              render: (doneOn: string) => fmtDay(doneOn),
+              render: (doneOn: string) => <span style={{ whiteSpace: "nowrap" }}>{fmtDay(doneOn)}</span>,
             },
             {
               title: "Owner",
@@ -236,6 +236,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
                 dataSource={L}
                 columns={milestoneColumns}
                 rowKey="id"
+                scroll={{ x: "max-content" }}
                 onRowClick={m => setViewing({ kind: "milestone", item: m })}
                 pagination={false}
               />
@@ -330,6 +331,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
               dataSource={data.changes}
               columns={changeColumns}
               rowKey="id"
+              scroll={{ x: "max-content" }}
               onRowClick={c => setViewing({ kind: "change", item: c })}
               pagination={{ defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ["10", "20", "50", "100"] }}
               emptyTitle="No change requests"
@@ -460,6 +462,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
               dataSource={data.risks}
               columns={riskColumns}
               rowKey="id"
+              scroll={{ x: "max-content" }}
               onRowClick={r => setViewing({ kind: "risk", item: r })}
               pagination={{ defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ["10", "20", "50", "100"] }}
               emptyTitle="No risks or dependencies"

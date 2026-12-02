@@ -98,13 +98,13 @@ export function ApprovalCard({
         border: "1px solid var(--line)",
         borderLeft: getAccentBorder(),
         borderRadius: 12,
-        padding: "16px 18px",
         display: "flex",
         flexDirection: "column",
         gap: 12,
         boxShadow: "0 1px 3px rgba(15, 26, 42, 0.04)",
         transition: "transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease",
         position: "relative",
+        minWidth: 0,
       }}
       className="approval-card"
     >

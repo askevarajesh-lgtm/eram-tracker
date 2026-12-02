@@ -4,6 +4,8 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Executive KPI Grid */
@@ -19,9 +21,35 @@
   }
 }
 
-@media (max-width: 580px) {
+@media (max-width: 640px) {
   .hlth-kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hlth-kpi {
+    padding: 12px;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .hlth-kpi-ico {
+    width: 30px;
+    height: 30px;
+  }
+
+  .hlth-kpi-body {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .hlth-kpi-val {
+    font-size: 22px;
+  }
+
+  .hlth-kpi-foot {
+    flex-wrap: wrap;
+    gap: 4px;
   }
 }
 
@@ -158,6 +186,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .hlth-card-head {
@@ -413,10 +442,68 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 9px 12px;
   border-radius: 9px;
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .hlth-card {
+    padding: 14px;
+  }
+
+  .hlth-ring-layout {
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .hlth-gap-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) 36px;
+    gap: 8px;
+  }
+
+  .hlth-toolbar {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .hlth-tabs {
+    width: 100%;
+  }
+
+  .hlth-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .hlth-search {
+    width: 100% !important;
+  }
+
+  .hlth-check-head {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .hlth-check-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .hlth-check-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .hlth-check-body {
+    padding: 12px;
+  }
 }

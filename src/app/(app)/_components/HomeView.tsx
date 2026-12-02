@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { MessageSquare, Zap, Check, Folder, AlertTriangle, Clock, Bell } from "lucide-react";
+import { MessageSquare, Zap, Check, Folder, AlertTriangle, Clock, Bell, Maximize2 } from "lucide-react";
 import type { TaskStatus } from "@prisma/client";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { saveStandup } from "@/server/daily";
@@ -1013,8 +1013,8 @@ export function HomeView({
           </div>
 
           {/* Quick Filter Tabs & Legend */}
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-            <div className="ds-date-stepper" style={{ background: "var(--surface)" }}>
+          <div className="ds-dev-controls">
+            <div className="ds-filter-tabs">
               <button
                 type="button"
                 className={`ds-preset-btn ${devFilter === "all" ? "active" : ""}`}
@@ -1536,6 +1536,7 @@ function UrgentList({ issues, sla }: { issues: HomeData["urgentIssues"]; sla: Ho
 function ReminderBanner({ data }: { data: HomeData }) {
   const compose = useCompose();
   const [tick, setTick] = useState(0);
+  const [extended, setExtended] = useState(false);
 
   useEffect(() => {
     setTick(1);
@@ -1546,102 +1547,179 @@ function ReminderBanner({ data }: { data: HomeData }) {
   if (!tick || !data.reminders) return null;
   const A = autoReminders(data.reminders.auto);
   const M = data.reminders.list.filter(isDue);
-  if (!A.length && !M.length && !data.pendingApprovals) return null;
+  const hasApproval = data.pendingApprovals > 0;
+  const totalCount = (hasApproval ? 1 : 0) + A.length + M.length;
+  if (totalCount === 0) return null;
 
-  return (
+  const remaining = totalCount - 1;
+
+  const renderApprovalRow = () => (
     <div
+      className="ds-reminder-row"
       style={{
         display: "flex",
-        flexDirection: "column",
-        gap: 8,
-        padding: "12px 14px",
-        background: "var(--surface)",
-        border: "1px solid color-mix(in srgb, var(--warn) 45%, var(--line))",
-        borderRadius: 12,
-        boxShadow: "0 1px 3px rgba(15, 26, 42, 0.04)",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+        padding: "8px 12px",
+        background: "color-mix(in srgb, var(--warn) 10%, transparent)",
+        borderRadius: 8,
+        flex: 1,
+        minWidth: 0,
       }}
     >
-      {data.pendingApprovals > 0 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "8px 12px",
-            background: "color-mix(in srgb, var(--warn) 10%, transparent)",
-            borderRadius: 8,
-          }}
-        >
-          <span style={{ fontWeight: 600, color: "var(--fg)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Clock size={15} style={{ color: "var(--warn)" }} />
-            {data.pendingApprovals} request{data.pendingApprovals === 1 ? "" : "s"} waiting for your approval
-          </span>
-          <Link className="ds-btn ds-btn-primary" href="/approvals">
-            Review
-          </Link>
-        </div>
-      )}
-      {A.map(a => (
-        <div
-          key={a.key}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "8px 12px",
-            background: "var(--sunk)",
-            borderRadius: 8,
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Bell size={14} style={{ color: "var(--warn)" }} />
-              {a.title}
-            </div>
-            {a.sub && <div className="muted" style={{ fontSize: 11.5 }}>{a.sub}</div>}
-          </div>
-          {a.meetingId ? (
-            <Link className="ds-btn ds-btn-primary" href={`/calendar?view=${a.meetingId}`}>
-              Open meeting
-            </Link>
-          ) : (
-            <button
-              className="ds-btn ds-btn-primary"
-              type="button"
-              onClick={() => compose({ tpl: a.tpl, devIds: a.devIds })}
-            >
-              Send reminder
-            </button>
-          )}
-        </div>
-      ))}
-      {M.slice(0, 5).map(r => (
-        <div
-          key={r.id}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "8px 12px",
-            background: "var(--sunk)",
-            borderRadius: 8,
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Bell size={14} style={{ color: "var(--warn)" }} />
-              {r.title}
-            </div>
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              Due {fmtDay(r.date)} {r.time}
-            </div>
-          </div>
-          <Link className="ds-btn" href={`/reminders?view=${r.id}`}>
-            Open
-          </Link>
-        </div>
-      ))}
+      <span className="ds-reminder-approval-text">
+        <Clock size={15} style={{ color: "var(--warn)", flexShrink: 0 }} />
+        <span>
+          {data.pendingApprovals} request{data.pendingApprovals === 1 ? "" : "s"} waiting for your approval
+        </span>
+      </span>
+      <Link className="ds-btn ds-btn-primary" href="/approvals" style={{ flexShrink: 0 }}>
+        Review
+      </Link>
     </div>
+  );
+
+  const renderAutoRow = (a: (typeof A)[number]) => (
+    <div
+      key={a.key}
+      className="ds-reminder-row"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+        padding: "8px 12px",
+        background: "var(--sunk)",
+        borderRadius: 8,
+        flex: 1,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 600, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Bell size={14} style={{ color: "var(--warn)", flexShrink: 0 }} />
+          <span>{a.title}</span>
+        </div>
+        {a.sub && <div className="muted" style={{ fontSize: 11.5 }}>{a.sub}</div>}
+      </div>
+      {a.meetingId ? (
+        <Link className="ds-btn ds-btn-primary" href={`/calendar?view=${a.meetingId}`} style={{ flexShrink: 0 }}>
+          Open meeting
+        </Link>
+      ) : (
+        <button
+          className="ds-btn ds-btn-primary"
+          type="button"
+          style={{ flexShrink: 0 }}
+          onClick={() => compose({ tpl: a.tpl, devIds: a.devIds })}
+        >
+          Send reminder
+        </button>
+      )}
+    </div>
+  );
+
+  const renderManualRow = (r: (typeof M)[number]) => (
+    <div
+      key={r.id}
+      className="ds-reminder-row"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+        padding: "8px 12px",
+        background: "var(--sunk)",
+        borderRadius: 8,
+        flex: 1,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 600, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Bell size={14} style={{ color: "var(--warn)", flexShrink: 0 }} />
+          <span>{r.title}</span>
+        </div>
+        <div className="muted" style={{ fontSize: 11.5 }}>
+          Due {fmtDay(r.date)} {r.time}
+        </div>
+      </div>
+      <Link className="ds-btn" href={`/reminders?view=${r.id}`} style={{ flexShrink: 0 }}>
+        Open
+      </Link>
+    </div>
+  );
+
+  const firstItem = hasApproval
+    ? renderApprovalRow()
+    : A.length > 0
+      ? renderAutoRow(A[0])
+      : renderManualRow(M[0]);
+
+  return (
+    <>
+      <div className="ds-reminder-banner">
+        {firstItem}
+        {remaining > 0 && (
+          <button
+            type="button"
+            className="ds-btn ds-reminder-extend-btn"
+            onClick={() => setExtended(true)}
+            title={`View all ${totalCount} reminders and alerts`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              flexShrink: 0,
+              fontWeight: 600,
+              borderColor: "color-mix(in srgb, var(--warn) 45%, var(--line))",
+              background: "color-mix(in srgb, var(--warn) 8%, var(--surface))",
+            }}
+          >
+            <Maximize2 size={13} />
+            <span>Extend</span>
+            <span
+              className="mono"
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 99,
+                background: "color-mix(in srgb, var(--warn) 18%, transparent)",
+                color: "var(--warn)",
+              }}
+            >
+              +{remaining}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {extended && (
+        <Panel
+          title="Reminders & alerts"
+          subtitle={`${totalCount} active ${totalCount === 1 ? "item" : "items"}`}
+          onClose={() => setExtended(false)}
+          footer={({ requestClose }) => (
+            <>
+              <Link className="ds-btn" href="/reminders" onClick={requestClose}>
+                Manage reminders
+              </Link>
+              <button className="ds-btn primary" type="button" onClick={requestClose}>
+                Close
+              </button>
+            </>
+          )}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {hasApproval && renderApprovalRow()}
+            {A.map(renderAutoRow)}
+            {M.map(renderManualRow)}
+          </div>
+        </Panel>
+      )}
+    </>
   );
 }
 

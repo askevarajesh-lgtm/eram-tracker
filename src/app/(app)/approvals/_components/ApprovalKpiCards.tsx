@@ -48,13 +48,12 @@ function KpiCard({ card }: { card: KpiCardConfig }) {
       onClick={card.onActivate}
       onKeyDown={handleKeyDown}
       title={card.title}
+      className="ap-kpi-card"
       style={{
         position: "relative",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        padding: "10px 14px",
-        borderRadius: 12,
         background: `linear-gradient(145deg, color-mix(in srgb, ${card.toneVar} 8%, var(--surface)) 0%, var(--surface) 75%)`,
         border: card.isActive
           ? `1.5px solid ${card.toneVar}`
@@ -64,6 +63,7 @@ function KpiCard({ card }: { card: KpiCardConfig }) {
           : "0 2px 6px rgba(15, 26, 42, 0.04)",
         cursor: "pointer",
         overflow: "hidden",
+        minWidth: 0,
         transition: "transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease",
       }}
     >
@@ -126,45 +126,29 @@ function KpiCard({ card }: { card: KpiCardConfig }) {
 
       {/* Metric Row */}
       <div style={{ minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 7 }}>
+        <div className="ap-kpi-metric-row">
           <span
-            className="mono"
+            className="mono ap-kpi-val"
             style={{
-              font: "800 24px/1 var(--display)",
               color: card.valueColor,
-              letterSpacing: "-0.02em",
             }}
           >
             {card.value}
           </span>
-          <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--fg)" }}>
+          <span className="ap-kpi-label">
             {card.label}
           </span>
         </div>
-        <div
-          style={{
-            fontSize: 11,
-            color: "var(--muted)",
-            marginTop: 2,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
+        <div className="ap-kpi-subtitle">
           {card.subtitle}
         </div>
       </div>
 
       {/* Micro Status Bar */}
       <div
+        className="ap-kpi-footer"
         style={{
-          marginTop: 8,
-          paddingTop: 7,
           borderTop: `1px solid color-mix(in srgb, ${card.toneVar} 15%, var(--line))`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          fontSize: 11,
         }}
       >
         {card.footerLeft}
@@ -337,12 +321,7 @@ export function ApprovalKpiCards({
   return (
     <section
       aria-label="Approvals Command Metrics"
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-        gap: 12,
-        marginBottom: 14,
-      }}
+      className="ap-kpis-grid"
     >
       {cards.map((card) => (
         <KpiCard key={card.key} card={card} />

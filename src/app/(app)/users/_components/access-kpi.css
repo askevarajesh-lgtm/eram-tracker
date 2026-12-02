@@ -1,0 +1,54 @@
+.access-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.access-kpi-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--mc) 7%, var(--surface)) 0%,
+    var(--surface) 78%
+  );
+  border: 1px solid color-mix(in srgb, var(--mc) 22%, var(--line));
+  box-shadow: 0 2px 6px rgba(15, 26, 42, 0.04);
+  text-decoration: none;
+  color: inherit;
+  overflow: hidden;
+  min-width: 0;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.access-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--mc) 48%, var(--line));
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--mc) 11%, rgba(15, 26, 42, 0.06));
+}
+
+.access-kpi-card.is-active {
+  border: 1.5px solid var(--mc);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--mc) 24%, transparent),
+    0 6px 18px color-mix(in srgb, var(--mc) 14%, transparent);
+}
+
+.access-kpi-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: linear-gradient(
+    90deg,
+    var(--mc) 0%,
+    color-mix(in srgb, var(--mc) 30%, transparent) 100%
+  );
+}

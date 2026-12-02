@@ -265,6 +265,7 @@ export function HealthView({
         </div>
 
         <Input
+          className="hlth-search"
           prefix={<SearchOutlined style={{ color: "var(--muted)" }} />}
           placeholder="Filter rules..."
           value={query}
@@ -356,6 +357,7 @@ export function HealthView({
                           dataSource={c.items as TaskItem[]}
                           columns={taskColumns}
                           rowKey="id"
+                          scroll={{ x: "max-content" }}
                           pagination={
                             (c.items as TaskItem[]).length > 10
                               ? { defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ["10", "20", "50", "100"] }

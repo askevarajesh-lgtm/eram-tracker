@@ -41,9 +41,25 @@
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .adm-kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .adm-kpi-card {
+    padding: 12px;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .adm-kpi-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .adm-kpi-val {
+    font-size: 22px;
   }
 }
 
@@ -253,6 +269,11 @@ a.adm-kpi-card:hover {
   border-radius: var(--rl);
   box-shadow: var(--sh);
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
 }
 
 .adm-table-card .ant-table-wrapper .ant-table {
@@ -345,4 +366,27 @@ a.adm-kpi-card:hover {
   font-weight: 700;
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .adm-tabs {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .adm-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+
+  .adm-card {
+    padding: 14px;
+  }
+
+  .adm-donut-wrap {
+    gap: 14px;
+    justify-content: center;
+  }
 }

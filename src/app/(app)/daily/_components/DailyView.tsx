@@ -13,9 +13,13 @@ import {
   CalendarCheck,
   AlertTriangle,
   Flame,
+  LayoutDashboard,
+  Building2,
+  Search,
+  Plus,
 } from "lucide-react";
 import type { TaskStatus } from "@prisma/client";
-import { useState, useTransition, type ReactNode } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { saveDailyNote, saveRollout } from "@/server/daily";
 import { PRIORITY_COLOR, STATUS_MAP, projectColor } from "@/lib/constants";
 import { fmtDay, today } from "@/lib/dates";
@@ -23,6 +27,7 @@ import { addDays } from "@/lib/work";
 import { AItem, Empty, StatusChip } from "@/components/ui/bits";
 import { Chip } from "@/components/ui/Chip";
 import { Panel } from "@/components/ui/Panel";
+import { RecordDetailModal } from "@/components/ui/RecordDetailModal";
 import { toast } from "@/components/ui/Toaster";
 import { useUrlUpdate } from "@/components/ui/useUrl";
 import { AntDatePicker, AntTimePicker, AntSelect, AntInput, AntTextArea, AntTable, type ColumnsType } from "@/components/ui/antd";
@@ -79,175 +84,341 @@ export type DailyData = {
 };
 
 export const ROLLOUT_STATUSES = [
-  { key: "none", label: "Not planned", color: "var(--muted)" }, { key: "planned", label: "Planned", color: "var(--hold)" }, { key: "progress", label: "Implementing", color: "var(--info)" },
+  { key: "none", label: "Add Planned", color: "var(--muted)" }, { key: "planned", label: "Planned", color: "var(--warn)" }, { key: "progress", label: "Implementing", color: "var(--info)" },
   { key: "uat", label: "UAT", color: "var(--lms)" }, { key: "live", label: "Live", color: "var(--ok)" }, { key: "hold", label: "On hold", color: "var(--bad)" },
 ];
 const RO = Object.fromEntries(ROLLOUT_STATUSES.map(r => [r.key, r]));
 
 export function DailyView({ data, canEdit, canManage }: { data: DailyData; canEdit: boolean; canManage: boolean }) {
   const { update } = useUrlUpdate();
+  const [tab, setTab] = useState<"board" | "rollouts">("board");
+  const [roSearch, setRoSearch] = useState("");
+  const [roStatus, setRoStatus] = useState("");
+  const [roCountry, setRoCountry] = useState("");
   const [cell, setCell] = useState<{ companyId: string; projectId: string } | null>(null);
+  const [viewCell, setViewCell] = useState<{ companyId: string; projectId: string } | null>(null);
   const { D, isToday, kpis } = data;
   const pname = (data.P === "_all" ? "All projects" : data.projects.find(p => p.id === data.P)?.name ?? "") + (data.C ? ` · ${data.companies.find(c => c.id === data.C)?.name}` : "");
   const projName = (id: string) => data.projects.find(p => p.id === id)?.name ?? "";
   const compName = (id: string) => data.companies.find(c => c.id === id)?.name ?? "";
   const go = (d: string) => update({ d: d >= today() ? null : d });
 
+  const countries = useMemo(
+    () => [...new Set(data.companies.map(c => c.country).filter(Boolean))],
+    [data.companies]
+  );
+
+  const filteredCompanies = useMemo(() => {
+    const q = roSearch.trim().toLowerCase();
+    return data.companies.filter(c => {
+      if (roCountry && c.country !== roCountry) return false;
+      if (q && !c.name.toLowerCase().includes(q) && !c.country.toLowerCase().includes(q) && !c.code.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (roStatus) {
+        if (roStatus === "none") {
+          // company has at least one system not planned
+          const hasAnyNone = data.projects.some(p => {
+            const r = data.rollouts.find(x => x.companyId === c.id && x.projectId === p.id);
+            return !r || r.status === "none";
+          });
+          if (!hasAnyNone) return false;
+        } else {
+          const hasStatus = data.rollouts.some(r => r.companyId === c.id && r.status === roStatus);
+          if (!hasStatus) return false;
+        }
+      }
+      return true;
+    });
+  }, [data.companies, data.projects, data.rollouts, roCountry, roSearch, roStatus]);
+
   return (
     <>
-      <div className="filters">
-        <label className="muted" htmlFor="dd_proj" style={{ fontSize: 12 }}>Project</label>
-        <AntSelect
-          id="dd_proj"
-          value={data.P}
-          onChange={e => update({ p: e.target.value === "_all" ? null : e.target.value })}
-          options={[["_all", "All projects"], ...data.projects.map(p => [p.id, p.name] as [string, string])]}
-          style={{ width: "auto", minWidth: 160 }}
-        />
-        <label className="muted" htmlFor="dd_comp" style={{ fontSize: 12 }}>Company</label>
-        <AntSelect
-          id="dd_comp"
-          value={data.C}
-          onChange={e => update({ c: e.target.value })}
-          options={[["", `${data.holdingName || "All"} group`], ...data.companies.map(c => [c.id, `${c.name}${c.country ? ` · ${c.country}` : ""}`] as [string, string])]}
-          style={{ width: "auto", minWidth: 180 }}
-        />
-        <button className="btn" type="button" aria-label="Previous day" onClick={() => go(addDays(D, -1))}>‹</button>
-        <AntDatePicker aria-label="Day" value={D} max={today()} onChange={e => e.target.value && go(e.target.value)} style={{ width: 140 }} />
-        <button className="btn" type="button" aria-label="Next day" disabled={isToday} onClick={() => go(addDays(D, 1))}>›</button>
-        {!isToday && <button className="btn" type="button" onClick={() => go(today())}>Today</button>}
-        <span style={{ flex: 1 }} />
-        <a className="btn" href={`/api/reports/day?d=${D}&p=${data.P}`} download>
-          <Download size={14} style={{ display: "inline-block", verticalAlign: "-2px", marginRight: 6 }} />
-          Download day report
-        </a>
-        {canEdit && <Link className="btn primary" href={`/tasks?new=1${data.P !== "_all" ? "&project=" + data.P : ""}`}>+ New item</Link>}
-      </div>
-
-      <p className="eyebrow">{pname} · development &amp; implementation items · {new Date(D + "T00:00:00Z").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}{isToday ? " · today" : ""}</p>
-      <div className="dly-kpi-grid">
-        <DailyKpiCard label="Company systems live" value={kpis.live} sub="Active deployments" icon={<Rocket size={16} />} color="var(--ok)" bg="rgba(21,146,74,0.12)" />
-        <DailyKpiCard label="Implementing / UAT" value={kpis.implementing} sub="In rollout pipeline" icon={<Layers size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
-        <DailyKpiCard label="Rollout changes today" value={kpis.rolloutToday} sub="Status updates" icon={<RefreshCw size={16} />} />
-        <DailyKpiCard label={isToday ? "Open items now" : "Open at day end"} value={kpis.open} sub="Active backlog" icon={<Flame size={16} />} />
-        <DailyKpiCard label="Not started" value={kpis.notStarted} sub="Queued items" icon={<Clock size={16} />} color="var(--muted)" bg="var(--sunk)" />
-        <DailyKpiCard label="In progress / testing" value={kpis.inProgress} sub="Being worked on" icon={<PlayCircle size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
-        <DailyKpiCard label="On hold / blocked" value={kpis.hold} sub={kpis.hold > 0 ? "Needs unblocking" : "No blockers"} icon={<PauseCircle size={16} />} bad={kpis.hold > 0} color="var(--warn)" bg="rgba(199,116,8,0.12)" />
-        <DailyKpiCard label="New today" value={kpis.newToday} sub="Created on this day" icon={<Sparkles size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
-        <DailyKpiCard label="Completed today" value={kpis.doneToday} sub="Finished items" icon={<CheckCircle2 size={16} />} color="var(--ok)" bg="rgba(21,146,74,0.12)" />
-        <DailyKpiCard label="Due today" value={kpis.dueToday} sub={kpis.dueToday > 0 ? "Target date today" : "None due today"} icon={<CalendarCheck size={16} />} bad={kpis.dueToday > 0} color="var(--warn)" bg="rgba(199,116,8,0.12)" />
-        <DailyKpiCard label="Overdue" value={kpis.overdue} sub={kpis.overdue > 0 ? "Past due date" : "On schedule"} icon={<AlertTriangle size={16} />} bad={kpis.overdue > 0} color="var(--bad)" bg="rgba(211,47,47,0.12)" />
-      </div>
-
-      <p className="eyebrow" style={{ marginTop: 28 }}>{data.holdingName || "Group"} · software implementation by company</p>
-      {!data.companies.length ? <Empty title="No group companies">Add the companies under the holding in the Admin dashboard first.</Empty> : (() => {
-        const rolloutColumns: ColumnsType<DailyData["companies"][number]> = [
-          {
-            title: "Country",
-            dataIndex: "country",
-            key: "country",
-            width: 130,
-            render: (country: string, c, ix) => (ix === 0 || data.companies[ix - 1].country !== c.country) ? <b>{country || "—"}</b> : null,
-          },
-          {
-            title: "Company",
-            dataIndex: "name",
-            key: "name",
-            render: (name: string, c) => (
-              <>
-                {name}
-                {c.code && <> <span className="mono muted" style={{ fontSize: 11 }}>{c.code}</span></>}
-              </>
-            ),
-          },
-          ...data.projects.map(p => ({
-            title: <span className="mtag" style={{ ["--mc" as string]: projectColor(p.name) }}>{p.name}</span>,
-            key: p.id,
-            align: "center" as const,
-            render: (_: any, c: DailyData["companies"][number]) => {
-              const r = data.rollouts.find(x => x.companyId === c.id && x.projectId === p.id);
-              const s = RO[r?.status ?? "none"] ?? RO.none;
-              const dt = r?.status === "live" ? r.actualDate || r.targetDate : r?.targetDate;
-              return (
-                <div
-                  style={{ cursor: canManage ? "pointer" : undefined }}
-                  title={canManage ? `Update ${p.name} for ${c.name}` : undefined}
-                  onClick={canManage ? () => setCell({ companyId: c.id, projectId: p.id }) : undefined}
-                >
-                  <Chip color={s.color} dot>{s.label}</Chip>
-                  {dt && <div className="mono muted" style={{ fontSize: 11, marginTop: 2 }}>{r?.status === "live" ? "since " : "target "}{fmtDay(dt)}</div>}
-                  {r && r.status !== "live" && r.status !== "none" && r.progress != null && (
-                    <div className="prog" style={{ margin: "4px auto 0", width: 70, ["--mc" as string]: projectColor(p.name) }}>
-                      <i style={{ width: r.progress + "%" }} />
-                    </div>
-                  )}
-                </div>
-              );
-            },
-          })),
-        ];
-
-        return (
-          <>
-            <div className="dly-table-card">
-              <AntTable
-                dataSource={data.companies}
-                columns={rolloutColumns}
-                rowKey="id"
-                pagination={{ pageSize: 10 }}
-                summary={() => data.holdingName ? (
-                  <AntTable.Summary.Row style={{ background: "var(--sunk)" }}>
-                    <AntTable.Summary.Cell index={0} colSpan={2}>
-                      <b>{data.holdingName}</b> <span className="muted" style={{ fontSize: 12, fontWeight: "normal" }}>holding · {data.companies.length} companies · {new Set(data.companies.map(c => c.country).filter(Boolean)).size} countries</span>
-                    </AntTable.Summary.Cell>
-                    {data.projects.map((p, idx) => (
-                      <AntTable.Summary.Cell key={p.id} index={2 + idx} align="center">
-                        <span className="mono"><b>{data.companies.filter(c => data.rollouts.some(r => r.companyId === c.id && r.projectId === p.id && r.status === "live")).length}</b><span className="muted" style={{ fontWeight: "normal" }}>/{data.companies.length} live</span></span>
-                      </AntTable.Summary.Cell>
-                    ))}
-                  </AntTable.Summary.Row>
-                ) : null}
-                emptyText="No group companies"
-              />
-            </div>
-            <div className="legend" style={{ marginTop: 6 }}>{ROLLOUT_STATUSES.map(s => <span key={s.key}><i className="dot" style={{ background: s.color }} />{s.label}</span>)}{canManage && <span>Click a cell to update it.</span>}</div>
-          </>
-        );
-      })()}
-
-      {data.total > 0 && <Trend trend={data.trend} kpis={kpis} />}
-
-      <div className="two">
-        <div>
-          <h2 className="sec">Status update for the day</h2>
-          <DayNote key={data.P + D} projectId={data.P} date={D} note={data.note} canEdit={canEdit} />
+      <div className="filters dly-filters">
+        <div className="dly-filter-pair">
+          <label className="muted" htmlFor="dd_proj" style={{ fontSize: 12 }}>Project</label>
+          <AntSelect
+            id="dd_proj"
+            value={data.P}
+            onChange={e => update({ p: e.target.value === "_all" ? null : e.target.value })}
+            options={[["_all", "All projects"], ...data.projects.map(p => [p.id, p.name] as [string, string])]}
+            style={{ width: "auto", minWidth: 160 }}
+          />
         </div>
-        <div>
-          <h2 className="sec">Moved today</h2>
-          {!data.moved.length && !data.rolloutMoves.length ? <Empty title="No status changes recorded">{isToday ? "Changes made today in this tracker appear here as they happen." : "Nothing was changed on this day."}</Empty> : (
-            <div className="alist">
-              {data.rolloutMoves.map((r, i) => (
-                <AItem key={"r" + i} color={RO[r.to]?.color ?? "var(--muted)"} title={`${projName(r.projectId)} at ${compName(r.companyId)}`} sub={<>{RO[r.from]?.label ?? "—"} → {RO[r.to]?.label ?? r.to}{r.notes && ` · ${r.notes.slice(0, 80)}`}</>} />
-              ))}
-              {data.moved.map((m, i) => (
-                <AItem key={"m" + i} color={STATUS_MAP[m.to as TaskStatus]?.color ?? "var(--muted)"} href={`/tasks?view=${m.id}`} title={m.title}
-                  sub={<>{m.from ? `${STATUS_MAP[m.from as TaskStatus]?.label ?? m.from} → ` : "Created as "}{STATUS_MAP[m.to as TaskStatus]?.label ?? m.to} · {m.owner || "Unassigned"}</>}
-                  right={m.subModule ? <span className="muted" style={{ fontSize: 12 }}>{m.subModule}</span> : undefined} />
-              ))}
-            </div>
-          )}
+        <div className="dly-filter-pair">
+          <label className="muted" htmlFor="dd_comp" style={{ fontSize: 12 }}>Company</label>
+          <AntSelect
+            id="dd_comp"
+            value={data.C}
+            onChange={e => update({ c: e.target.value })}
+            options={[["", `${data.holdingName || "All"} group`], ...data.companies.map(c => [c.id, `${c.name}${c.country ? ` · ${c.country}` : ""}`] as [string, string])]}
+            style={{ width: "auto", minWidth: 180 }}
+          />
+        </div>
+        <div className="dly-date-group">
+          <button className="btn" type="button" aria-label="Previous day" onClick={() => go(addDays(D, -1))}>‹</button>
+          <AntDatePicker aria-label="Day" value={D} max={today()} onChange={e => e.target.value && go(e.target.value)} style={{ width: 140 }} />
+          <button className="btn" type="button" aria-label="Next day" disabled={isToday} onClick={() => go(addDays(D, 1))}>›</button>
+          {!isToday && <button className="btn" type="button" onClick={() => go(today())}>Today</button>}
+        </div>
+        <span className="dly-filters-spacer" style={{ flex: 1 }} />
+        <div className="dly-filter-actions">
+          <a className="btn" href={`/api/reports/day?d=${D}&p=${data.P}`} download>
+            <Download size={14} style={{ display: "inline-block", verticalAlign: "-2px", marginRight: 6 }} />
+            Download day report
+          </a>
+          {canEdit && <Link className="btn primary" href={`/tasks?new=1${data.P !== "_all" ? "&project=" + data.P : ""}`}>+ New item</Link>}
         </div>
       </div>
 
-      {data.total === 0 ? (
-        <div style={{ marginTop: 18 }}><Empty title={`No items for ${pname} yet`}>Development and implementation items appear here once added or uploaded. Every status change is recorded by day, so this board can show what moved today.</Empty></div>
-      ) : (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+        <span className="seg dly-seg" role="tablist" aria-label="Eram HCM board views">
+          <button
+            type="button"
+            role="tab"
+            aria-pressed={tab === "board"}
+            onClick={() => setTab("board")}
+          >
+            <LayoutDashboard size={15} />
+            <span>Daily board</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-pressed={tab === "rollouts"}
+            onClick={() => setTab("rollouts")}
+          >
+            <Building2 size={15} />
+            <span>Software implementation</span>
+            <span
+              className="mono"
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 99,
+                background: tab === "rollouts" ? "rgba(255,255,255,0.2)" : "var(--sunk)",
+              }}
+            >
+              {data.companies.length}
+            </span>
+          </button>
+        </span>
+      </div>
+
+      {tab === "board" && (
         <>
-          <ItemTable title="Due today & overdue" rows={data.lists.due} D={D} />
-          <ItemTable title="Completed today" rows={data.lists.done} D={D} extra="Completed" />
-          <ItemTable title="New today" rows={data.lists.created} D={D} extra="Created" />
-          <ItemTable title={isToday ? "All open items" : "Open at day end"} rows={data.lists.open} D={D} />
+          <p className="eyebrow">{pname} · development &amp; implementation items · {new Date(D + "T00:00:00Z").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}{isToday ? " · today" : ""}</p>
+          <div className="dly-kpi-grid">
+            <DailyKpiCard label="Company systems live" value={kpis.live} sub="Active deployments" icon={<Rocket size={16} />} color="var(--ok)" bg="rgba(21,146,74,0.12)" />
+            <DailyKpiCard label="Implementing / UAT" value={kpis.implementing} sub="In rollout pipeline" icon={<Layers size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
+            <DailyKpiCard label="Rollout changes today" value={kpis.rolloutToday} sub="Status updates" icon={<RefreshCw size={16} />} />
+            <DailyKpiCard label={isToday ? "Open items now" : "Open at day end"} value={kpis.open} sub="Active backlog" icon={<Flame size={16} />} />
+            <DailyKpiCard label="Not started" value={kpis.notStarted} sub="Queued items" icon={<Clock size={16} />} color="var(--muted)" bg="var(--sunk)" />
+            <DailyKpiCard label="In progress / testing" value={kpis.inProgress} sub="Being worked on" icon={<PlayCircle size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
+            <DailyKpiCard label="On hold / blocked" value={kpis.hold} sub={kpis.hold > 0 ? "Needs unblocking" : "No blockers"} icon={<PauseCircle size={16} />} bad={kpis.hold > 0} color="var(--warn)" bg="rgba(199,116,8,0.12)" />
+            <DailyKpiCard label="New today" value={kpis.newToday} sub="Created on this day" icon={<Sparkles size={16} />} color="var(--info)" bg="rgba(37,99,235,0.12)" />
+            <DailyKpiCard label="Completed today" value={kpis.doneToday} sub="Finished items" icon={<CheckCircle2 size={16} />} color="var(--ok)" bg="rgba(21,146,74,0.12)" />
+            <DailyKpiCard label="Due today" value={kpis.dueToday} sub={kpis.dueToday > 0 ? "Target date today" : "None due today"} icon={<CalendarCheck size={16} />} bad={kpis.dueToday > 0} color="var(--warn)" bg="rgba(199,116,8,0.12)" />
+            <DailyKpiCard label="Overdue" value={kpis.overdue} sub={kpis.overdue > 0 ? "Past due date" : "On schedule"} icon={<AlertTriangle size={16} />} bad={kpis.overdue > 0} color="var(--bad)" bg="rgba(211,47,47,0.12)" />
+          </div>
+
+          {data.total > 0 && <Trend trend={data.trend} kpis={kpis} />}
+
+          <div className="two">
+            <div>
+              <h2 className="sec">Status update for the day</h2>
+              <DayNote key={data.P + D} projectId={data.P} date={D} note={data.note} canEdit={canEdit} />
+            </div>
+            <div>
+              <h2 className="sec">Moved today</h2>
+              {!data.moved.length && !data.rolloutMoves.length ? <Empty title="No status changes recorded">{isToday ? "Changes made today in this tracker appear here as they happen." : "Nothing was changed on this day."}</Empty> : (
+                <div className="alist">
+                  {data.rolloutMoves.map((r, i) => (
+                    <AItem key={"r" + i} color={RO[r.to]?.color ?? "var(--muted)"} title={`${projName(r.projectId)} at ${compName(r.companyId)}`} sub={<>{RO[r.from]?.label ?? "—"} → {RO[r.to]?.label ?? r.to}{r.notes && ` · ${r.notes.slice(0, 80)}`}</>} />
+                  ))}
+                  {data.moved.map((m, i) => (
+                    <AItem key={"m" + i} color={STATUS_MAP[m.to as TaskStatus]?.color ?? "var(--muted)"} href={`/tasks?view=${m.id}`} title={m.title}
+                      sub={<>{m.from ? `${STATUS_MAP[m.from as TaskStatus]?.label ?? m.from} → ` : "Created as "}{STATUS_MAP[m.to as TaskStatus]?.label ?? m.to} · {m.owner || "Unassigned"}</>}
+                      right={m.subModule ? <span className="muted" style={{ fontSize: 12 }}>{m.subModule}</span> : undefined} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {data.total === 0 ? (
+            <div style={{ marginTop: 18 }}><Empty title={`No items for ${pname} yet`}>Development and implementation items appear here once added or uploaded. Every status change is recorded by day, so this board can show what moved today.</Empty></div>
+          ) : (
+            <>
+              <ItemTable title="Due today & overdue" rows={data.lists.due} D={D} />
+              <ItemTable title="Completed today" rows={data.lists.done} D={D} extra="Completed" />
+              <ItemTable title="New today" rows={data.lists.created} D={D} extra="Created" />
+              <ItemTable title={isToday ? "All open items" : "Open at day end"} rows={data.lists.open} D={D} />
+            </>
+          )}
         </>
+      )}
+
+      {tab === "rollouts" && (
+        <>
+          <p className="eyebrow">{data.holdingName || "Group"} · software implementation by company</p>
+          {!data.companies.length ? <Empty title="No group companies">Add the companies under the holding in the Admin dashboard first.</Empty> : (() => {
+            const rolloutColumns: ColumnsType<DailyData["companies"][number]> = [
+              {
+                title: "Country",
+                dataIndex: "country",
+                key: "country",
+                width: 120,
+                fixed: "left",
+                render: (country: string, c, ix) => (ix === 0 || filteredCompanies[ix - 1].country !== c.country) ? <b style={{ whiteSpace: "nowrap" }}>{country || "—"}</b> : null,
+              },
+              {
+                title: "Company",
+                dataIndex: "name",
+                key: "name",
+                width: 210,
+                fixed: "left",
+                render: (name: string, c) => (
+                  <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={name}>
+                    <span style={{ fontWeight: 600 }}>{name}</span>
+                    {c.code && <> <span className="mono muted" style={{ fontSize: 11 }}>{c.code}</span></>}
+                  </div>
+                ),
+              },
+              ...data.projects.map(p => ({
+                title: <span className="mtag" style={{ ["--mc" as string]: projectColor(p.name) }}>{p.name}</span>,
+                key: p.id,
+                width: 145,
+                align: "center" as const,
+                render: (_: any, c: DailyData["companies"][number]) => {
+                  const r = data.rollouts.find(x => x.companyId === c.id && x.projectId === p.id);
+                  const statusKey = r?.status ?? "none";
+                  const isPlanned = statusKey !== "none";
+                  const s = RO[statusKey] ?? RO.none;
+                  const dt = statusKey === "live" ? r?.actualDate || r?.targetDate : r?.targetDate;
+                  return (
+                    <div
+                      style={{ cursor: isPlanned || canManage ? "pointer" : undefined, whiteSpace: "nowrap" }}
+                      title={
+                        isPlanned
+                          ? `View ${p.name} plan for ${c.name}`
+                          : canManage
+                            ? `Add ${p.name} plan for ${c.name}`
+                            : undefined
+                      }
+                      onClick={
+                        isPlanned
+                          ? () => setViewCell({ companyId: c.id, projectId: p.id })
+                          : canManage
+                            ? () => setCell({ companyId: c.id, projectId: p.id })
+                            : undefined
+                      }
+                    >
+                      {!isPlanned ? (
+                        <span className={`dly-add-plan-pill${canManage ? " is-interactive" : ""}`}>
+                          {canManage && <Plus size={11} strokeWidth={2.4} />}
+                          {s.label}
+                        </span>
+                      ) : (
+                        <Chip color={s.color} dot>{s.label}</Chip>
+                      )}
+                      {dt && <div className="mono muted" style={{ fontSize: 11, marginTop: 2 }}>{statusKey === "live" ? "since " : "target "}{fmtDay(dt)}</div>}
+                      {r && statusKey !== "live" && statusKey !== "none" && r.progress != null && (
+                        <div className="prog" style={{ margin: "4px auto 0", width: 70, ["--mc" as string]: projectColor(p.name) }}>
+                          <i style={{ width: r.progress + "%" }} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                },
+              })),
+            ];
+
+            return (
+              <>
+                <div className="dly-rollout-toolbar">
+                  <div className="dly-rollout-filters">
+                    <AntInput
+                      value={roSearch}
+                      onChange={e => setRoSearch(e.target.value)}
+                      placeholder="Search company, code, country…"
+                      prefix={<Search size={14} className="muted" />}
+                      allowClear
+                      className="dly-ro-search"
+                      style={{ width: 230 }}
+                    />
+                    {countries.length > 0 && (
+                      <AntSelect
+                        value={roCountry}
+                        onChange={e => setRoCountry(e.target.value)}
+                        aria-label="Filter by country"
+                        options={[["", "All countries"], ...countries.map(c => [c, c] as [string, string])]}
+                        style={{ width: "auto", minWidth: 140 }}
+                      />
+                    )}
+                    <AntSelect
+                      value={roStatus}
+                      onChange={e => setRoStatus(e.target.value)}
+                      aria-label="Filter by rollout status"
+                      options={[["", "All statuses"], ...ROLLOUT_STATUSES.map(s => [s.key, s.label] as [string, string])]}
+                      style={{ width: "auto", minWidth: 150 }}
+                    />
+                    {(roSearch || roCountry || roStatus) && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => { setRoSearch(""); setRoCountry(""); setRoStatus(""); }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Showing {filteredCompanies.length} of {data.companies.length} companies · {data.projects.length} systems
+                  </span>
+                </div>
+
+                <div className="dly-table-card">
+                  <AntTable
+                    dataSource={filteredCompanies}
+                    columns={rolloutColumns}
+                    rowKey="id"
+                    scroll={{ x: "max-content" }}
+                    pagination={{ pageSize: 10 }}
+                    summary={() => data.holdingName ? (
+                      <AntTable.Summary.Row style={{ background: "var(--sunk)" }}>
+                        <AntTable.Summary.Cell index={0} colSpan={2}>
+                          <b>{data.holdingName}</b> <span className="muted" style={{ fontSize: 12, fontWeight: "normal" }}>holding · {data.companies.length} companies · {countries.length} countries</span>
+                        </AntTable.Summary.Cell>
+                        {data.projects.map((p, idx) => (
+                          <AntTable.Summary.Cell key={p.id} index={2 + idx} align="center">
+                            <span className="mono"><b>{data.companies.filter(c => data.rollouts.some(r => r.companyId === c.id && r.projectId === p.id && r.status === "live")).length}</b><span className="muted" style={{ fontWeight: "normal" }}>/{data.companies.length} live</span></span>
+                          </AntTable.Summary.Cell>
+                        ))}
+                      </AntTable.Summary.Row>
+                    ) : null}
+                    emptyText="No companies match the filters"
+                  />
+                </div>
+                <div className="legend" style={{ marginTop: 8 }}>{ROLLOUT_STATUSES.map(s => <span key={s.key}><i className="dot" style={{ background: s.color }} />{s.label}</span>)}<span>Click a planned cell to view details{canManage ? ", or Add Planned to set a plan." : "."}</span></div>
+              </>
+            );
+          })()}
+        </>
+      )}
+      {viewCell && (
+        <RolloutDetailModal
+          {...viewCell}
+          data={data}
+          canManage={canManage}
+          onClose={() => setViewCell(null)}
+          onEdit={() => {
+            const target = viewCell;
+            setViewCell(null);
+            setCell(target);
+          }}
+        />
       )}
       {cell && <RolloutPanel {...cell} data={data} onClose={() => setCell(null)} />}
     </>
@@ -461,6 +632,104 @@ function ItemTable({ title, rows, D, extra }: { title: string; rows: Row[]; D: s
         />
       </div>
     </>
+  );
+}
+
+function RolloutDetailModal({
+  companyId,
+  projectId,
+  data,
+  canManage,
+  onClose,
+  onEdit,
+}: {
+  companyId: string;
+  projectId: string;
+  data: DailyData;
+  canManage: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const r = data.rollouts.find(x => x.companyId === companyId && x.projectId === projectId);
+  const c = data.companies.find(x => x.id === companyId);
+  const p = data.projects.find(x => x.id === projectId);
+  if (!c || !p) return null;
+
+  const statusKey = r?.status ?? "none";
+  const s = RO[statusKey] ?? RO.none;
+  const pct = r?.progress ?? (statusKey === "live" ? 100 : 0);
+  const branches = r?.branches || c.branches.join(", ");
+
+  return (
+    <RecordDetailModal
+      title={`${p.name} · ${c.name}`}
+      subtitle={[c.country, c.code, data.holdingName && `${data.holdingName} group`].filter(Boolean).join(" · ")}
+      badges={
+        <>
+          <Chip color={s.color} dot>{s.label}</Chip>
+          {r?.progress != null && <Chip color={projectColor(p.name)}>{pct}% complete</Chip>}
+        </>
+      }
+      onClose={onClose}
+      canEdit={canManage}
+      onEdit={onEdit}
+      editTitle="Edit rollout plan"
+      sections={[
+        {
+          title: "Implementation details",
+          items: [
+            { label: "Status", value: <Chip color={s.color} dot>{s.label}</Chip> },
+            {
+              label: "Progress",
+              value: (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="mono" style={{ fontWeight: 600 }}>{r?.progress != null ? `${r.progress}%` : "—"}</span>
+                  {r?.progress != null && (
+                    <div className="prog" style={{ width: 90, ["--mc" as string]: projectColor(p.name) }}>
+                      <i style={{ width: `${r.progress}%` }} />
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            { label: "Owner", value: r?.owner || <span className="muted">—</span> },
+            { label: "Branches covered", value: branches || <span className="muted">—</span>, full: true },
+          ],
+        },
+        {
+          title: "Timeline",
+          items: [
+            { label: "Start date", value: r?.startDate ? <span className="mono">{fmtDay(r.startDate)}</span> : <span className="muted">—</span> },
+            { label: "Target go-live", value: r?.targetDate ? <span className="mono">{fmtDay(r.targetDate)}</span> : <span className="muted">—</span> },
+            { label: "Actual go-live", value: r?.actualDate ? <span className="mono">{fmtDay(r.actualDate)}</span> : <span className="muted">—</span> },
+          ],
+        },
+        ...(r?.notes
+          ? [
+              {
+                title: "Notes & blockers",
+                items: [{ label: "Current status / blockers", value: <div style={{ whiteSpace: "pre-wrap" }}>{r.notes}</div>, full: true }],
+              },
+            ]
+          : []),
+      ]}
+    >
+      {r && r.log.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)", marginBottom: 8 }}>
+            Status history
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+            {[...r.log].reverse().map((l, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 8, background: "var(--sunk)" }}>
+                <span className="mono muted" style={{ fontSize: 12 }}>{fmtDay(l.d)}</span>
+                <span>{RO[l.from]?.label ?? "—"} → <b style={{ fontWeight: 600 }}>{RO[l.to]?.label ?? l.to}</b></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </RecordDetailModal>
   );
 }
 

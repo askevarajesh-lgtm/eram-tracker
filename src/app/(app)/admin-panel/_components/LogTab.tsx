@@ -242,6 +242,7 @@ export function LogTab({ log, areas }: { log: LogEntry[]; areas: string[] }) {
         dataSource={log}
         columns={logColumns}
         rowKey={(r, i) => r.at + r.who + i}
+        scroll={{ x: "max-content" }}
         pagination={{ defaultPageSize: 10, showSizeChanger: true, pageSizeOptions: ["10", "20", "50", "100"] }}
         emptyTitle="No activity yet"
         emptyDescription="Every create, change and delete made in the tracker is recorded here."

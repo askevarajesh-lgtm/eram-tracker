@@ -295,6 +295,7 @@ export function DataTab({ data }: { data: DataTabData }) {
             dataSource={filteredSources}
             columns={sourceColumns}
             rowKey={([f]) => f}
+            scroll={{ x: "max-content" }}
             pagination={{
               defaultPageSize: 5,
               showSizeChanger: true,
@@ -349,6 +350,7 @@ export function DataTab({ data }: { data: DataTabData }) {
             dataSource={filteredProjects}
             columns={projectColumns}
             rowKey="id"
+            scroll={{ x: "max-content" }}
             pagination={{
               defaultPageSize: 5,
               showSizeChanger: true,

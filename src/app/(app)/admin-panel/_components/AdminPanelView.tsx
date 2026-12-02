@@ -19,7 +19,7 @@ type Props = {
 export function AdminPanelView(p: Props) {
   return (
     <>
-      <div className="filters">
+      <div className="filters apnl-filters">
         <SegLinks
           base="/admin-panel"
           param="tab"
@@ -55,7 +55,7 @@ export function AdminPanelView(p: Props) {
             ],
           ]}
         />
-        <span style={{ flex: 1 }} />
+        <span className="apnl-filters-spacer" style={{ flex: 1 }} />
         <span className="muted" style={{ fontSize: 13 }}>Sign-in accounts are managed under <Link href="/accounts">Setup → Sign-in accounts</Link>.</span>
       </div>
       {p.tab === "notify" && <NotifyTab notify={p.notify} developers={p.developers} />}

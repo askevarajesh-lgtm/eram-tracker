@@ -339,6 +339,82 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
         .rem-row:hover {
           background: var(--sunk) !important;
         }
+        .rem-kpis-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+          gap: 14px;
+        }
+        .rem-top-actions {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+          flex-wrap: wrap;
+          margin-left: auto;
+        }
+        .rem-tabs {
+          display: inline-flex;
+          background: var(--sunk);
+          padding: 4px;
+          border-radius: 10px;
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+        .rem-search-wrap {
+          position: relative;
+          min-width: 240px;
+          flex: 0 1 300px;
+        }
+        .rem-row-actions {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          flex-shrink: 0;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+        @media (max-width: 768px) {
+          .rem-row {
+            flex-direction: column;
+            align-items: stretch !important;
+            padding: 14px 14px 14px 18px !important;
+            gap: 12px !important;
+          }
+          .rem-row-actions {
+            width: 100%;
+            justify-content: flex-start !important;
+          }
+        }
+        @media (max-width: 640px) {
+          .rem-top-actions {
+            margin-left: 0;
+            width: 100%;
+          }
+          .rem-top-actions .btn {
+            flex: 1 1 auto;
+            justify-content: center;
+          }
+          .rem-kpis-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+          }
+          .rem-kpi-card {
+            padding: 12px !important;
+            min-width: 0;
+          }
+          .rem-tabs {
+            width: 100%;
+          }
+          .rem-tabs button {
+            flex: 1 1 auto;
+            justify-content: center;
+            padding: 6px 10px !important;
+          }
+          .rem-search-wrap {
+            min-width: 0;
+            flex: 1 1 100%;
+            width: 100%;
+          }
+        }
       `}</style>
 
       {/* ── Top Action & Synchronization Bar ── */}
@@ -361,7 +437,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
           </span>
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
+        <div className="rem-top-actions">
           <button
             className="btn"
             type="button"
@@ -399,7 +475,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
       </div>
 
       {/* ── KPI Metric Summary Cards (Interactive Tab Selectors) ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+      <div className="rem-kpis-grid">
         {/* Due Now / Overdue */}
         <div
           onClick={() => setActiveTab("due")}
@@ -573,7 +649,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
             boxShadow: "var(--sh)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 12, flexWrap: "wrap" }}>
             <div
               className="pulse-live"
               style={{
@@ -622,7 +698,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
                   >
                     <AlertTriangle size={18} />
                   </div>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--fg)" }}>{a.title}</div>
                     <div className="muted" style={{ fontSize: 12 }}>
                       {a.sub}
@@ -688,16 +764,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
           {/* Main Category Tabs */}
-          <div
-            style={{
-              display: "inline-flex",
-              background: "var(--sunk)",
-              padding: 4,
-              borderRadius: 10,
-              gap: 4,
-              flexWrap: "wrap",
-            }}
-          >
+          <div className="rem-tabs">
             <button
               type="button"
               onClick={() => setActiveTab("due")}
@@ -835,7 +902,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
           </div>
 
           {/* Quick Search Box */}
-          <div style={{ position: "relative", minWidth: 240, flex: "0 1 300px" }}>
+          <div className="rem-search-wrap">
             <Search
               size={14}
               style={{
@@ -1202,7 +1269,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
                             alignItems: "center",
                             gap: 5,
                             color: "var(--muted)",
-                            maxWidth: 400,
+                            maxWidth: "min(400px, 100%)",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -1217,16 +1284,7 @@ export function RemindersView({ reminders, auto, developers, tasks, canEdit, can
                   </div>
 
                   {/* Actions Column */}
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 7,
-                      flexShrink: 0,
-                      flexWrap: "wrap",
-                      justifyContent: "flex-end",
-                    }}
-                  >
+                  <div className="rem-row-actions">
                     {!r.done && canEdit && (
                       <>
                         {/* Done Button */}

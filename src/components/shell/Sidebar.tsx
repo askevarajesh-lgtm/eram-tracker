@@ -40,7 +40,9 @@ export function Sidebar({ counts, role, version }: Props) {
     <>
       <aside className="side" id="side" aria-label="Main navigation">
         <Link href="/" className="logo" style={{ textDecoration: "none" }}>
-          <span className="mark">E</span>
+          <span className="mark mark-logo">
+            <img src="/Workforce.svg" alt="ERAM HCM" />
+          </span>
           <div className="logotx">
             <b>ERAM HCM</b>
             <small>Business Tools <span className="tag">Tracker</span></small>

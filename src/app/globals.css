@@ -233,6 +233,20 @@ svg.i {
     box-shadow: 0 6px 18px rgba(45, 212, 191, .28), inset 0 1px 0 rgba(255, 255, 255, .25)
 }
 
+.logo .mark.mark-logo {
+    background: #fff;
+    padding: 4px;
+    overflow: hidden;
+    box-shadow: 0 6px 18px rgba(15, 26, 42, .25), inset 0 1px 0 rgba(255, 255, 255, .6)
+}
+
+.logo .mark.mark-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block
+}
+
 .logotx {
     min-width: 0
 }
@@ -1264,6 +1278,7 @@ header.top {
         top: 0;
         bottom: 0;
         width: min(84vw, 280px);
+        z-index: 100;
         transform: translateX(-102%);
         transition: transform .22s ease;
         box-shadow: var(--sh-lg);
@@ -1283,7 +1298,7 @@ header.top {
         position: fixed;
         inset: 0;
         background: rgba(5, 10, 18, .5);
-        z-index: 14
+        z-index: 90
     }
 
     .iconbtn {
@@ -3556,4 +3571,212 @@ a.btn,
   gap: 6px;
   min-height: 120px;
   background: color-mix(in srgb, var(--surface) 25%, transparent);
+}
+
+/* ==========================================================================
+   Approvals Module Responsive Layout
+   ========================================================================== */
+.ap-kpis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ap-kpi-card {
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+
+.ap-kpi-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.ap-kpi-val {
+  font: 800 24px/1 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.ap-kpi-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.ap-kpi-subtitle {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ap-kpi-footer {
+  margin-top: 8px;
+  padding-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  gap: 6px;
+}
+
+.ap-section {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 4px rgba(15, 26, 42, 0.04);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ap-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ap-search-box {
+  min-width: 180px;
+  max-width: 240px;
+}
+
+.ap-search-box-wide {
+  min-width: 190px;
+  max-width: 260px;
+}
+
+.ap-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.approval-card {
+  padding: 16px 18px;
+}
+
+@media (max-width: 640px) {
+  .ap-kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ap-kpi-card {
+    padding: 10px;
+  }
+
+  .ap-kpi-metric-row {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .ap-kpi-val {
+    font-size: 20px;
+  }
+
+  .ap-kpi-label {
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+
+  .ap-kpi-subtitle {
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .ap-kpi-footer {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .ap-section {
+    padding: 14px;
+  }
+
+  .ap-toolbar-controls {
+    width: 100%;
+  }
+
+  .ap-seg {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .ap-seg button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .ap-search-box,
+  .ap-search-box-wide {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .ap-cards-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .approval-card {
+    padding: 14px;
+  }
+
+  /* Plan & Control Mobile Responsiveness */
+  .plan-filters {
+    gap: 10px;
+  }
+
+  .plan-filters-spacer {
+    display: none;
+  }
+
+  .plan-filters .seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .plan-filters .seg a {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .plan-add-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Admin Panel Mobile Responsiveness */
+  .apnl-filters {
+    gap: 10px;
+  }
+
+  .apnl-filters-spacer {
+    display: none;
+  }
+
+  .apnl-filters .seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .apnl-filters .seg a {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
 }
