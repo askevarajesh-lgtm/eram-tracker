@@ -46,7 +46,7 @@ export async function startSession(uid: string) {
   (await cookies()).set(SESSION_COOKIE, makeToken(uid), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: process.env.APP_URL?.startsWith("https://") ?? true,
     path: "/",
     maxAge: SESSION_DAYS * 86400,
   });

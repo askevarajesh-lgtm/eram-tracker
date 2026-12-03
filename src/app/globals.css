@@ -240,7 +240,7 @@ svg.i {
     box-shadow: 0 6px 18px rgba(15, 26, 42, .25), inset 0 1px 0 rgba(255, 255, 255, .6)
 }
 
-.logo .mark.mark-logo img {
+.logo .mark.mark-logo :is(img, svg) {
     width: 100%;
     height: 100%;
     object-fit: contain;
