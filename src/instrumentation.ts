@@ -1,6 +1,6 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { startCronScheduler } = await import("@/server/cron/scheduler");
+    const { startCronScheduler } = await import("@/server/cron");
     startCronScheduler();
   }
 }

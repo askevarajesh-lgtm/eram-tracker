@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getViewer } from "@/lib/session";
 import { canManage } from "@/lib/permissions";
-import { runCron } from "@/server/cron/engine";
+import { runCron } from "@/server/cron";
 
 export const dynamic = "force-dynamic";
 
