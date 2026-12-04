@@ -11,7 +11,6 @@ function isAuthorized(req: Request, viewer: any): boolean {
 
   if (secret && authHeader === `Bearer ${secret}`) return true;
   if (viewer && canManage(viewer)) return true;
-  if (!secret) return true; // Allowed when CRON_SECRET is not set
   return false;
 }
 

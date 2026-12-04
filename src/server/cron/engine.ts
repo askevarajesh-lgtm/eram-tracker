@@ -672,7 +672,16 @@ export async function checkUrgentIssuesAndApprovals() {
 // --------------------------------------------------------------------------------
 // Master Runner: Run specific or all cron jobs
 // --------------------------------------------------------------------------------
+const globalForCronEngine = globalThis as typeof globalThis & {
+  __eramCronRunning?: boolean;
+};
+
 export async function runCron(job: "minute" | "morning" | "evening" | "monthly" | "all" = "all") {
+  if (globalForCronEngine.__eramCronRunning) {
+    return { ok: false, job, skipped: true, reason: "Cron job already in progress" };
+  }
+
+  globalForCronEngine.__eramCronRunning = true;
   const startedAt = new Date();
   const results: Record<string, any> = {};
   let totalProcessed = 0;
@@ -727,5 +736,7 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
       },
     });
     return { ok: false, job, error: err.message, results };
+  } finally {
+    globalForCronEngine.__eramCronRunning = false;
   }
 }
