@@ -18,7 +18,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       {/* Top corporate branding */}
       <header className={s.topBar}>
         <div className={s.logo}>
-          <span className={s.logoMark}>ERAM</span>
+          <span className={s.logoMark}>
+            <img src="/eram-logo.png" alt="ERAM HCM" />
+          </span>
           <div className={s.logoInfo}>
             <b>Eram Tracker</b>
             <small>Business Tools · ERAM HCM</small>

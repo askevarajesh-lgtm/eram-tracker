@@ -8,28 +8,17 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""
 
 export const importTask = z.object({
   sno: z.number().int().positive().nullable().default(null),
-  ref: str,
-  title: z.string().min(1).max(1000),
   project: str,
   subModule: str,
+  title: z.string().min(1).max(1000),
   type: str,
-  reqStatus: str,
   developers: z.array(z.string().max(100)).max(20).default([]),
   status: z.enum(["pending", "progress", "qa", "uat", "done", "hold"]),
-  company: str,
+  reqStatus: str,
   branch: str,
   endUsers: str,
   testStatus: str,
   acceptStatus: str,
-  priority: z.enum(["Critical", "High", "Medium", "Low", ""]).default(""),
-  progress: z.number().int().min(0).max(100).nullable().default(null),
-  start: day,
-  due: day,
-  completed: day,
-  estHours: z.number().min(0).nullable().default(null),
-  version: str,
-  description: str,
-  notes: str,
 });
 
 export const importDeveloper = z.object({

@@ -2,7 +2,7 @@
 // itself never has to be uploaded; only the cleaned-up rows go to the server.
 import type { WorkBook, WorkSheet } from "xlsx";
 import {
-  STATUS_WORDS, mapHeaders, norm, normAccept, normBranch, normDate, normPriority, normProgress, normReq, normStatus,
+  STATUS_WORDS, mapHeaders, norm, normAccept, normBranch, normDate, normReq, normStatus,
   normTest, normType, normUserType, splitDevelopers,
 } from "./normalize";
 import type { ParsedImport } from "./types";
@@ -45,14 +45,19 @@ export function parseWorkbook(wb: WorkBook, utils: Utils, fileName: string): Par
     const status = normStatus(g(r, "status"));
     const sn = g(r, "sno");
     const snoNum = sn === "" || sn == null || isNaN(Number(sn)) ? null : Math.round(Number(sn));
-    const est = s(r, "est");
     return {
-      sno: snoNum && snoNum > 0 ? snoNum : null, ref: s(r, "ref"), title: s(r, "title").replace(/\s+/g, " "), project: s(r, "project"),
-      subModule: s(r, "subModule"), type: normType(g(r, "type")), reqStatus: normReq(g(r, "reqStatus")), developers: splitDevelopers(g(r, "developer")),
-      status, company: s(r, "company"), branch: normBranch(br), endUsers: eu, testStatus: normTest(te), acceptStatus: normAccept(ac),
-      priority: normPriority(g(r, "priority")), progress: normProgress(g(r, "progress"), status),
-      start: normDate(g(r, "start")), due: normDate(g(r, "due")), completed: normDate(g(r, "completed")),
-      estHours: est && !isNaN(Number(est)) ? Number(est) : null, version: s(r, "version"), description: s(r, "description"), notes: s(r, "notes"),
+      sno: snoNum && snoNum > 0 ? snoNum : null,
+      project: s(r, "project").replace(/\s+/g, " "),
+      subModule: s(r, "subModule"),
+      title: s(r, "title").replace(/\s+/g, " "),
+      type: normType(g(r, "type")),
+      developers: splitDevelopers(g(r, "developer")),
+      status,
+      reqStatus: normReq(g(r, "reqStatus")),
+      branch: normBranch(br),
+      endUsers: eu,
+      testStatus: normTest(te),
+      acceptStatus: normAccept(ac),
     };
   }).filter(t => t.title && !/example row/i.test(t.title));
 

@@ -101,6 +101,7 @@ export function TaskImportModal({ projects, defaultProjectId, onClose }: Props) 
   const nothing = preview && !preview.tasks.create && !preview.tasks.update;
   const changedRows = preview && parsed ? preview.taskChanges.map(c => ({ ...c, t: parsed.tasks[c.index] })).filter(c => c.t) : [];
   const byStatus = parsed ? Object.entries(parsed.tasks.reduce<Record<string, number>>((a, t) => ({ ...a, [t.status]: (a[t.status] ?? 0) + 1 }), {})) : [];
+  const fallbackProjectName = projects.find(p => p.id === projectId)?.name ?? "";
 
   return (
     <Panel
@@ -134,16 +135,16 @@ export function TaskImportModal({ projects, defaultProjectId, onClose }: Props) 
 
       <ol className="steps">
         <li>
-          <b>Recognised columns</b>: <code>Details</code> (Task title, required), <code>S.No</code>, <code>Module</code>, <code>Req.Type</code>, <code>Requirement Status</code>, <code>Developer Name</code> (e.g. “Riyaz &amp; Arun”), <code>Development Status</code>, <code>Priority</code>, <code>Due Date</code>, <code>Start Date</code>, <code>Progress %</code>, <code>Company</code>, <code>Branch</code>, <code>EndUsers</code>, <code>Notes</code>.
+          <b>Recognised columns</b>: <code>S.No</code>, <code>Project</code>, <code>Module</code>, <code>Details</code> (Task title, required), <code>Req.Type</code>, <code>Developer Name</code> (e.g. “Riyaz &amp; Arun”), <code>Development Status</code>, <code>Requirement Status</code>, <code>Branch</code>, <code>EndUsers</code>, <code>EndUser Testing Status</code>, <code>EndUser Acceptance Status</code>.
         </li>
         <li>
-          <b>Matching &amp; update logic</b>: Re-uploading updates tasks that have the same <code>Project + S.No</code> instead of adding duplicates. Unchanged rows are left intact. New developers or companies mentioned in rows are linked automatically.
+          <b>Matching &amp; update logic</b>: Re-uploading updates tasks that have the same <code>Project + Module + Details</code> instead of adding duplicates. Unchanged rows are left intact. New developers mentioned in rows are linked automatically.
         </li>
       </ol>
 
       <div className="form">
         <div className="field">
-          <label htmlFor="t_import_proj">Project for rows without a Project column</label>
+          <label htmlFor="t_import_proj">Project (used if Project column is blank)</label>
           <AntSelect
             id="t_import_proj"
             value={projectId}
@@ -197,6 +198,7 @@ export function TaskImportModal({ projects, defaultProjectId, onClose }: Props) 
               </>
             )}
             {parsed.shifted > 0 && <> · <b>{parsed.shifted}</b> rows with shifted columns realigned</>}
+            {preview.newProjects.length > 0 && <> · new projects: {preview.newProjects.join(", ")}</>}
             {preview.newDevelopers.length > 0 && <> · new developers: {preview.newDevelopers.join(", ")}</>}
             {nothing && <> · <b>all tasks already up-to-date</b>, nothing to change.</>}
           </div>
@@ -239,6 +241,12 @@ export function TaskImportModal({ projects, defaultProjectId, onClose }: Props) 
                 className: "mono",
                 width: 70,
                 render: (_: unknown, c) => c.t.sno ?? "Auto",
+              },
+              {
+                title: "Project",
+                key: "project",
+                width: 140,
+                render: (_: unknown, c) => c.t.project || <span className="muted">{fallbackProjectName || "—"}</span>,
               },
               {
                 title: "Task Details",

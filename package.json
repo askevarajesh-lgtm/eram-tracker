@@ -30,6 +30,7 @@
     "@prisma/client": "^6.19.3",
     "antd": "^6.7.1",
     "dayjs": "^1.11.23",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.77.0",
     "next": "^15.5.29",
     "node-cron": "^4.6.0",

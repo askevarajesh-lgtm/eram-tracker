@@ -136,69 +136,105 @@ async function apply(tx: Tx, viewer: Viewer, p: ReturnType<typeof importPayload.
   // ---------------- tasks
   if (p.tasks.length) {
     await lockSno(tx);
-    const existing = await tx.task.findMany({ include: { assignees: { orderBy: { position: "asc" } } } });
-    const bySno = new Map(existing.map(t => [`${t.projectId ?? ""}|${t.sno}`, t]));
-    const byTitle = new Map(existing.map(t => [`${t.projectId ?? ""}|${norm(t.title)}|${norm(t.subModule)}`, t]));
+    const existing = await tx.task.findMany({
+      include: { assignees: { orderBy: { position: "asc" } } },
+      orderBy: [{ projectId: "asc" }, { sno: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    });
+    const usedSnos = new Set(existing.map(t => `${t.projectId ?? ""}|${t.sno}`));
+    const byTitleList = new Map<string, (typeof existing)[number][]>();
+    for (const t of existing) {
+      const tk = `${t.projectId ?? ""}|${norm(t.title)}|${norm(t.subModule)}`;
+      const list = byTitleList.get(tk);
+      if (list) list.push(t);
+      else byTitleList.set(tk, [t]);
+    }
     const maxSno = new Map<string, number>();
     const fallbackProjId = defaultProjectId || projects[0]?.id || "";
     for (const t of existing) maxSno.set(t.projectId ?? fallbackProjId, Math.max(maxSno.get(t.projectId ?? fallbackProjId) ?? 0, t.sno));
-    for (const r of p.tasks) if (r.sno) { const k = r.project ? projIdx.get(norm(r.project)) ?? "" : fallbackProjId; maxSno.set(k, Math.max(maxSno.get(k) ?? 0, r.sno)); }
+    const defaultPj = defaultProjectId || projects[0]?.id || null;
+
+    const touchedProjects = new Set<string>();
+    const matchedIds = new Set<string>();
 
     for (const [index, r] of p.tasks.entries()) {
-      const pj = r.project ? await projectId(r.project) : (defaultProjectId || projects[0]?.id || null);
+      const pj = r.project ? await projectId(r.project) : defaultPj;
       const k = pj ?? "";
-      // match: Ref (e.g. SAP-012), then project + S.No, then project + details + module
-      let ex = undefined as (typeof existing)[number] | undefined;
-      const ref = /^([A-Za-z]+)-0*(\d+)$/.exec(r.ref);
-      if (ref) { const refProj = projects.find(x => norm(x.code) === norm(ref[1])); if (refProj) ex = bySno.get(`${refProj.id}|${Number(ref[2])}`); }
-      ex ??= r.sno ? bySno.get(`${k}|${r.sno}`) : byTitle.get(`${k}|${norm(r.title)}|${norm(r.subModule)}`);
+      if (pj) touchedProjects.add(pj);
+      // match: project + module + details (preferring same S.No when multiple tasks share the same module + details)
+      const candidates = (byTitleList.get(`${k}|${norm(r.title)}|${norm(r.subModule)}`) ?? []).filter(t => !matchedIds.has(t.id));
+      const ex = (r.sno ? candidates.find(t => t.sno === r.sno) : undefined) ?? candidates[0];
+      if (ex) matchedIds.add(ex.id);
 
       const assignees = [];
       for (const n of r.developers) assignees.push(await devId(n));
       const uniq = [...new Set(assignees)];
-      const keep = <T,>(v: T | "" | null, old: T | null | undefined) => (v === "" || v == null ? old ?? null : v);
       const data = {
-        title: r.title, projectId: pj, subModule: r.subModule, type: r.type, reqStatus: r.reqStatus || "Open", status: r.status as TaskStatus,
-        companyId: await companyId(r.company), branch: r.branch, endUsers: r.endUsers || ex?.endUsers || "", testStatus: r.testStatus, acceptStatus: r.acceptStatus,
-        priority: keep(r.priority || null, ex?.priority), progress: r.status === "done" ? 100 : keep(r.progress, ex?.progress),
-        startDate: keep(toDay(r.start), ex?.startDate), dueDate: keep(toDay(r.due), ex?.dueDate),
-        completedDate: toDay(r.completed) ?? (r.status === "done" ? ex?.completedDate ?? null : null),
-        estHours: r.estHours ?? (ex?.estHours != null ? Number(ex.estHours) : null),
-        version: r.version || ex?.version || "", description: r.description || ex?.description || "", notes: r.notes || ex?.notes || "",
+        title: r.title,
+        projectId: pj,
+        subModule: r.subModule,
+        type: r.type,
+        reqStatus: r.reqStatus || "Open",
+        status: r.status as TaskStatus,
+        branch: r.branch,
+        endUsers: r.endUsers || ex?.endUsers || "",
+        testStatus: r.testStatus,
+        acceptStatus: r.acceptStatus,
       };
 
       if (ex) {
-        const sno = r.sno ?? (ex.projectId === pj ? ex.sno : (maxSno.get(k) ?? 0) + 1);
+        const sno = ex.projectId === pj ? ex.sno : (maxSno.get(k) ?? 0) + 1;
         if (sno !== ex.sno) maxSno.set(k, Math.max(maxSno.get(k) ?? 0, sno));
         const before = {
-          title: ex.title, projectId: ex.projectId, subModule: ex.subModule, type: ex.type, reqStatus: ex.reqStatus, status: ex.status, companyId: ex.companyId, branch: ex.branch,
-          endUsers: ex.endUsers, testStatus: ex.testStatus, acceptStatus: ex.acceptStatus, priority: ex.priority, progress: ex.progress, startDate: ex.startDate, dueDate: ex.dueDate,
-          completedDate: ex.completedDate, estHours: ex.estHours != null ? Number(ex.estHours) : null, version: ex.version, description: ex.description, notes: ex.notes,
+          title: ex.title,
+          projectId: ex.projectId,
+          subModule: ex.subModule,
+          type: ex.type,
+          reqStatus: ex.reqStatus,
+          status: ex.status,
+          branch: ex.branch,
+          endUsers: ex.endUsers,
+          testStatus: ex.testStatus,
+          acceptStatus: ex.acceptStatus,
         };
         const devsChanged = !same(ex.assignees.map(a => a.developerId), uniq);
         if (same(before, data) && sno === ex.sno && !devsChanged) continue; // nothing new in this row
         await tx.task.update({
           where: { id: ex.id },
-          data: { ...data, sno, ...(devsChanged ? { assignees: { deleteMany: {}, create: uniq.map((developerId, position) => ({ developerId, position })) } } : {}) },
+          data: {
+            ...data,
+            sno,
+            ...(r.status === "done" && ex.progress !== 100 ? { progress: 100 } : {}),
+            ...(devsChanged ? { assignees: { deleteMany: {}, create: uniq.map((developerId, position) => ({ developerId, position })) } } : {}),
+          },
         });
         if (ex.status !== data.status) await tx.taskEvent.create({ data: { taskId: ex.id, kind: "status", fromStatus: ex.status, toStatus: data.status, message: `From ${p.file}` } });
         result.tasks.update++;
         if (result.taskChanges.length < 500) result.taskChanges.push({ index, kind: "update" });
       } else {
-        const sno = r.sno ?? (maxSno.get(k) ?? 0) + 1;
+        const sno = r.sno && !usedSnos.has(`${k}|${r.sno}`) ? r.sno : (maxSno.get(k) ?? 0) + 1;
+        usedSnos.add(`${k}|${sno}`);
         maxSno.set(k, Math.max(maxSno.get(k) ?? 0, sno));
         const t = await tx.task.create({
-          data: { ...data, sno, source: p.file, assignees: { create: uniq.map((developerId, position) => ({ developerId, position })) }, events: { create: { kind: "status", toStatus: data.status, message: `From ${p.file}` } } },
+          data: {
+            ...data,
+            sno,
+            ...(r.status === "done" ? { progress: 100 } : {}),
+            source: p.file,
+            assignees: { create: uniq.map((developerId, position) => ({ developerId, position })) },
+            events: { create: { kind: "status", toStatus: data.status, message: `From ${p.file}` } },
+          },
         });
-        bySno.set(`${k}|${sno}`, { ...t, assignees: [] } as never);
+        const created = { ...t, assignees: [] } as (typeof existing)[number];
+        matchedIds.add(t.id);
+        const titleKey = `${k}|${norm(r.title)}|${norm(r.subModule)}`;
+        const titleList = byTitleList.get(titleKey);
+        if (titleList) titleList.push(created);
+        else byTitleList.set(titleKey, [created]);
         result.tasks.create++;
         if (result.taskChanges.length < 500) result.taskChanges.push({ index, kind: "create" });
       }
     }
-    const touchedProjects = [...new Set(p.tasks.map(r => r.project ? projIdx.get(norm(r.project)) ?? "" : fallbackProjId))];
-    for (const projId of touchedProjects) {
-      if (projId) await resequenceProjectTasks(tx, projId);
-    }
+    for (const pid of touchedProjects) await resequenceProjectTasks(tx, pid);
   }
 
   // ---------------- Users & access register (records, not app accounts)

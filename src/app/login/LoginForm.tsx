@@ -41,29 +41,7 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
       <div className={s.appIcon} aria-hidden="true">
         <div className={s.iconGlow} />
         <div className={s.iconSquircle}>
-          <svg viewBox="0 0 38 38" fill="none" className={s.iconGraphic}>
-            <defs>
-              <linearGradient id="iconStarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="50%" stopColor="#ccfbf1" />
-                <stop offset="100%" stopColor="#5eead4" />
-              </linearGradient>
-              <filter id="iconStarBloom" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="1.6" result="blur" />
-                <feComposite in="SourceGraphic" in2="blur" operator="over" />
-              </filter>
-            </defs>
-            {/* Luminous central 4-point star */}
-            <path
-              d="M19 4 C20 12.5 25.5 18 34 19 C25.5 20 20 25.5 19 34 C18 25.5 12.5 20 4 19 C12.5 18 18 12.5 19 4 Z"
-              fill="url(#iconStarGrad)"
-              filter="url(#iconStarBloom)"
-            />
-            {/* 3 horizontal dots across the center */}
-            <circle cx="15" cy="19" r="1.3" fill="#ffffff" opacity="0.9" />
-            <circle cx="19" cy="19" r="1.5" fill="#ffffff" />
-            <circle cx="23" cy="19" r="1.3" fill="#ffffff" opacity="0.9" />
-          </svg>
+          <img src="/eram-logo.png" alt="ERAM HCM" className={s.iconGraphic} />
         </div>
       </div>
 

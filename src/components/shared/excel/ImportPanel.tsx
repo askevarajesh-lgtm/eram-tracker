@@ -99,8 +99,8 @@ export function ImportPanel({ projects, onClose }: Props) {
         Nothing is saved until you press Import, and an import is saved all at once: if anything fails, nothing changes.
       </p>
       <ol className="steps">
-        <li>Recognised columns: <code>S.No</code>, <code>Module</code>, <code>Details</code>, <code>Req.Type</code>, <code>Requirement Status</code>, <code>Developer Name</code> (e.g. “Riyaz &amp; Arun”), <code>Development Status</code>, <code>Company</code>, <code>Branch</code>, <code>EndUsers</code>, testing and acceptance status, plus optional <code>Project</code>, <code>Priority</code>, <code>Due Date</code>, <code>Notes</code> and others.</li>
-        <li>Uploading a newer report updates tasks with the same Project + S.No instead of adding copies; unchanged rows are left alone. New developers, projects and companies are created automatically.</li>
+        <li>Recognised columns: <code>S.No</code>, <code>Project</code>, <code>Module</code>, <code>Details</code>, <code>Req.Type</code>, <code>Developer Name</code> (e.g. “Riyaz &amp; Arun”), <code>Development Status</code>, <code>Requirement Status</code>, <code>Branch</code>, <code>EndUsers</code>, <code>EndUser Testing Status</code>, <code>EndUser Acceptance Status</code>.</li>
+        <li>Uploading a newer report updates tasks with the same Project + S.No instead of adding copies; unchanged rows are left alone. New developers are created automatically.</li>
         <li>Optional sheets: <code>Developers</code>, <code>Application Users</code> (the Users &amp; access register: a column per system, and e.g. <code>SAP B1 Licence</code> = Professional), <code>Companies</code>, <code>Licences</code>.</li>
       </ol>
       <div className="form">
@@ -172,11 +172,6 @@ export function ImportPanel({ projects, onClose }: Props) {
                 key: "sno",
                 align: "right",
                 render: (_, r) => <span className="mono">{r.t.sno ?? <span className="muted">auto</span>}</span>,
-              },
-              {
-                title: "Project",
-                key: "project",
-                render: (_, r) => r.t.project || <span className="muted">(default)</span>,
               },
               {
                 title: "Module",

@@ -1,19 +1,18 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { LayoutList, Kanban, Upload, Download } from "lucide-react";
+import { LayoutList, Kanban, Upload, Download, Trash2 } from "lucide-react";
 import type { TaskStatus } from "@prisma/client";
 import { PRIORITY_COLOR, STATUS_MAP } from "@/lib/constants";
 import { fmtDay, today } from "@/lib/dates";
 import type { Lookups } from "@/server/queries";
-import { renumberTasks } from "@/server/tasks";
+import { deleteTask, deleteTasks, renumberTasks } from "@/server/tasks";
 import { toast } from "@/components/ui/Toaster";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
 import { Chip } from "@/components/ui/Chip";
 import { AntTable, type ColumnsType } from "@/components/ui/antd";
 import { useUrlUpdate } from "@/components/ui/useUrl";
 import { RecordActions } from "@/components/ui/RecordActions";
-import { deleteTask } from "@/server/tasks";
 import { TaskDetailModal } from "./TaskDetailModal";
 import { TaskForm } from "./TaskForm";
 import { TaskKanbanView } from "./TaskKanbanView";
@@ -67,6 +66,11 @@ export function TasksView({
 
   const [newStatusPreset, setNewStatusPreset] = useState<TaskStatus | undefined>(undefined);
   const [importing, setImporting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const validSelectedIds = useMemo(() => {
+    const idSet = new Set(tasks.map((t) => t.id));
+    return selectedIds.filter((id) => idSet.has(id));
+  }, [tasks, selectedIds]);
 
   // Constructs query parameters for module-specific task download based on active filters
   const exportFilterQuery = useMemo(() => {
@@ -127,6 +131,28 @@ export function TasksView({
     });
   };
 
+  const bulkDelete = async () => {
+    const count = validSelectedIds.length;
+    if (!count) return;
+    const ok = await confirmAction({
+      title: `Delete ${count} selected task${count === 1 ? "" : "s"}?`,
+      message: `Are you sure you want to delete ${count} selected task${count === 1 ? "" : "s"}? All logged time entries, assignees, and history events for them will be deleted.`,
+      confirmLabel: `Delete ${count}`,
+      cancelLabel: "Cancel",
+      danger: true,
+    });
+    if (!ok) return;
+    start(async () => {
+      const r = await deleteTasks(validSelectedIds);
+      if (!r.ok) {
+        toast(r.error ?? "Failed to delete selected tasks");
+        return;
+      }
+      setSelectedIds([]);
+      toast(`Deleted ${r.data!.deleted} task${r.data!.deleted === 1 ? "" : "s"}`);
+    });
+  };
+
   return (
     <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
@@ -159,6 +185,18 @@ export function TasksView({
         </div>
 
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {canManage && viewMode === "list" && validSelectedIds.length > 0 && (
+            <button
+              className="btn danger"
+              type="button"
+              disabled={busy}
+              onClick={bulkDelete}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <Trash2 size={14} />
+              <span>Delete selected ({validSelectedIds.length})</span>
+            </button>
+          )}
           {canManage && (
             <button
               className="btn"
@@ -282,7 +320,29 @@ export function TasksView({
               width: 130,
               render: (_: unknown, t: TaskDTO) => {
                 const prog = t.status === "done" ? 100 : t.progress ?? 0;
-                return (
+                const bulkDelete = async () => {
+    const count = validSelectedIds.length;
+    if (!count) return;
+    const ok = await confirmAction({
+      title: `Delete ${count} selected task${count === 1 ? "" : "s"}?`,
+      message: `Are you sure you want to delete ${count} selected task${count === 1 ? "" : "s"}? All logged time entries, assignees, and history events for them will be deleted.`,
+      confirmLabel: `Delete ${count}`,
+      cancelLabel: "Cancel",
+      danger: true,
+    });
+    if (!ok) return;
+    start(async () => {
+      const r = await deleteTasks(validSelectedIds);
+      if (!r.ok) {
+        toast(r.error ?? "Failed to delete selected tasks");
+        return;
+      }
+      setSelectedIds([]);
+      toast(`Deleted ${r.data!.deleted} task${r.data!.deleted === 1 ? "" : "s"}`);
+    });
+  };
+
+  return (
                   <div className="progress">
                     <div className="bar"><i style={{ width: prog + "%" }} /></div>
                     <span className="mono">{prog}%</span>
@@ -323,11 +383,42 @@ export function TasksView({
             },
           ];
 
-          return (
+          const bulkDelete = async () => {
+    const count = validSelectedIds.length;
+    if (!count) return;
+    const ok = await confirmAction({
+      title: `Delete ${count} selected task${count === 1 ? "" : "s"}?`,
+      message: `Are you sure you want to delete ${count} selected task${count === 1 ? "" : "s"}? All logged time entries, assignees, and history events for them will be deleted.`,
+      confirmLabel: `Delete ${count}`,
+      cancelLabel: "Cancel",
+      danger: true,
+    });
+    if (!ok) return;
+    start(async () => {
+      const r = await deleteTasks(validSelectedIds);
+      if (!r.ok) {
+        toast(r.error ?? "Failed to delete selected tasks");
+        return;
+      }
+      setSelectedIds([]);
+      toast(`Deleted ${r.data!.deleted} task${r.data!.deleted === 1 ? "" : "s"}`);
+    });
+  };
+
+  return (
             <AntTable<TaskDTO>
               dataSource={tasks}
               columns={columns}
               rowKey="id"
+              rowSelection={
+                canManage
+                  ? {
+                      selectedRowKeys: validSelectedIds,
+                      onChange: (keys) => setSelectedIds(keys.map(String)),
+                      preserveSelectedRowKeys: true,
+                    }
+                  : undefined
+              }
               onRowClick={t => {
                 setViewing(t);
                 update({ view: t.id, edit: null });

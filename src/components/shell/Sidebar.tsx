@@ -4,7 +4,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NAV, navByHref } from "@/lib/nav";
 import { Icon } from "@/components/Icon";
-import { WorkforceLogo } from "@/components/shell/WorkforceLogo";
 
 type Props = { counts: Record<string, number | null>; role: string; version: string };
 
@@ -42,7 +41,7 @@ export function Sidebar({ counts, role, version }: Props) {
       <aside className="side" id="side" aria-label="Main navigation">
         <Link href="/" className="logo" style={{ textDecoration: "none" }}>
           <span className="mark mark-logo">
-            <WorkforceLogo />
+            <img src="/eram-logo.png" alt="ERAM HCM" />
           </span>
           <div className="logotx">
             <b>ERAM HCM</b>

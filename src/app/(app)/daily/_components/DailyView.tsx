@@ -93,6 +93,7 @@ export function DailyView({ data, canEdit, canManage }: { data: DailyData; canEd
   const { update } = useUrlUpdate();
   const [tab, setTab] = useState<"board" | "rollouts">("board");
   const [roSearch, setRoSearch] = useState("");
+  const [movedLimit, setMovedLimit] = useState(30);
   const [roStatus, setRoStatus] = useState("");
   const [roCountry, setRoCountry] = useState("");
   const [cell, setCell] = useState<{ companyId: string; projectId: string } | null>(null);
@@ -231,17 +232,51 @@ export function DailyView({ data, canEdit, canManage }: { data: DailyData; canEd
               <DayNote key={data.P + D} projectId={data.P} date={D} note={data.note} canEdit={canEdit} />
             </div>
             <div>
-              <h2 className="sec">Moved today</h2>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+                <h2 className="sec" style={{ margin: 0 }}>
+                  Moved today{" "}
+                  {(data.moved.length + data.rolloutMoves.length) > 0 && (
+                    <span className="muted" style={{ fontWeight: 500, fontSize: 13 }}>
+                      ({data.moved.length + data.rolloutMoves.length})
+                    </span>
+                  )}
+                </h2>
+                {data.moved.length > movedLimit && (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Showing {movedLimit} of {data.moved.length}
+                  </span>
+                )}
+              </div>
               {!data.moved.length && !data.rolloutMoves.length ? <Empty title="No status changes recorded">{isToday ? "Changes made today in this tracker appear here as they happen." : "Nothing was changed on this day."}</Empty> : (
-                <div className="alist">
-                  {data.rolloutMoves.map((r, i) => (
-                    <AItem key={"r" + i} color={RO[r.to]?.color ?? "var(--muted)"} title={`${projName(r.projectId)} at ${compName(r.companyId)}`} sub={<>{RO[r.from]?.label ?? "—"} → {RO[r.to]?.label ?? r.to}{r.notes && ` · ${r.notes.slice(0, 80)}`}</>} />
-                  ))}
-                  {data.moved.map((m, i) => (
-                    <AItem key={"m" + i} color={STATUS_MAP[m.to as TaskStatus]?.color ?? "var(--muted)"} href={`/tasks?view=${m.id}`} title={m.title}
-                      sub={<>{m.from ? `${STATUS_MAP[m.from as TaskStatus]?.label ?? m.from} → ` : "Created as "}{STATUS_MAP[m.to as TaskStatus]?.label ?? m.to} · {m.owner || "Unassigned"}</>}
-                      right={m.subModule ? <span className="muted" style={{ fontSize: 12 }}>{m.subModule}</span> : undefined} />
-                  ))}
+                <div style={{ maxHeight: 380, overflowY: "auto", paddingRight: 4 }}>
+                  <div className="alist">
+                    {data.rolloutMoves.map((r, i) => (
+                      <AItem key={"r" + i} color={RO[r.to]?.color ?? "var(--muted)"} title={`${projName(r.projectId)} at ${compName(r.companyId)}`} sub={<>{RO[r.from]?.label ?? "—"} → {RO[r.to]?.label ?? r.to}{r.notes && ` · ${r.notes.slice(0, 80)}`}</>} />
+                    ))}
+                    {data.moved.slice(0, movedLimit).map((m, i) => (
+                      <AItem key={"m" + i} color={STATUS_MAP[m.to as TaskStatus]?.color ?? "var(--muted)"} href={`/tasks?view=${m.id}`} title={m.title}
+                        sub={<>{m.from ? `${STATUS_MAP[m.from as TaskStatus]?.label ?? m.from} → ` : "Created as "}{STATUS_MAP[m.to as TaskStatus]?.label ?? m.to} · {m.owner || "Unassigned"}</>}
+                        right={m.subModule ? <span className="muted" style={{ fontSize: 12 }}>{m.subModule}</span> : undefined} />
+                    ))}
+                  </div>
+                  {data.moved.length > movedLimit && (
+                    <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 10, paddingBottom: 4 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setMovedLimit(l => l + 50)}
+                      >
+                        Show more ({data.moved.length - movedLimit} remaining)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setMovedLimit(data.moved.length)}
+                      >
+                        Show all
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

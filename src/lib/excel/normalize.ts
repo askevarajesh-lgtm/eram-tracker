@@ -6,28 +6,17 @@ export const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z
 /** Column names recognised for each task field (compared after norm()). */
 export const ALIAS: Record<string, string[]> = {
   sno: ["sno", "slno", "srno", "serialno", "no", "sr", "s", "serial"],
-  title: ["details", "title", "task", "taskname", "feature", "item", "subject", "workitem", "requirement", "description1"],
-  project: ["project", "system", "application", "software", "product"],
+  project: ["project", "projectname", "projects", "system", "systemname"],
   subModule: ["module", "submodule", "functionalmodule", "sapmodule"],
+  title: ["details", "title", "task", "taskname", "feature", "item", "subject", "workitem", "requirement", "description1"],
   type: ["reqtype", "requirementtype", "type", "category", "itemtype"],
-  reqStatus: ["requirementstatus", "reqstatus"],
   developer: ["developername", "developer", "developers", "assignee", "assignedto", "owner", "dev", "resource", "responsible"],
   status: ["developmentstatus", "devstatus", "status", "state", "stage"],
-  company: ["company", "entity"],
+  reqStatus: ["requirementstatus", "reqstatus"],
   branch: ["branch", "division", "branches", "location"],
   endUsers: ["endusers", "enduser", "users", "userteam", "department"],
   testStatus: ["endusertestingstatus", "testingstatus", "eutesting", "uatstatus", "testing", "businessusertestinguat", "businessusertesting"],
   acceptStatus: ["enduseracceptancestatus", "acceptancestatus", "euacceptance", "acceptance", "businessuseracceptance"],
-  priority: ["priority", "prio", "severity"],
-  progress: ["progress", "progresspercent", "complete", "percentcomplete", "completion"],
-  start: ["startdate", "start", "plannedstart"],
-  due: ["duedate", "due", "enddate", "targetdate", "deadline"],
-  completed: ["completeddate", "completedon", "finishdate", "actualend", "deliverydate"],
-  est: ["esthours", "estimatedhours", "hours", "estimate", "effort"],
-  version: ["version", "release", "build"],
-  description: ["description", "scope"],
-  notes: ["notes", "remarks", "comments", "blockers"],
-  ref: ["ref", "reference", "key"],
 };
 
 export function mapHeaders(headers: string[]) {

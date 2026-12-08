@@ -2,6 +2,7 @@ import "server-only";
 // Builds the Excel workbook (same sheets and column order as the old app, which follow the SAP
 // "Over All Status Report"), or the blank upload template.
 import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { dayStr } from "@/lib/dates";
 import { ACCEPT_STATUSES, REQ_STATUSES, TASK_TYPES, TEST_STATUSES } from "@/lib/constants";
@@ -155,66 +156,324 @@ export async function buildWorkbook(template: boolean): Promise<Buffer> {
   return XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
 }
 
+const TASK_UPLOAD_HEADER = [
+  "S.No",
+  "Module",
+  "Details",
+  "Req.Type",
+  "Developer Name",
+  "Development Status",
+  "Requirement Status",
+  "Branch",
+  "EndUsers",
+  "EndUser Testing Status",
+  "EndUser Acceptance Status",
+];
+
+const PROGRESS_STATUS_LABEL: Record<string, "Completed" | "Ongoing" | "Planned"> = {
+  done: "Completed",
+  progress: "Ongoing",
+  qa: "Ongoing",
+  uat: "Ongoing",
+  pending: "Planned",
+  hold: "Planned",
+};
+
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFD9D9D9" } },
+  left: { style: "thin", color: { argb: "FFD9D9D9" } },
+  bottom: { style: "thin", color: { argb: "FFD9D9D9" } },
+  right: { style: "thin", color: { argb: "FFD9D9D9" } },
+};
+
+const HEADER_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFA6A6A6" } },
+  left: { style: "thin", color: { argb: "FFA6A6A6" } },
+  bottom: { style: "thin", color: { argb: "FFA6A6A6" } },
+  right: { style: "thin", color: { argb: "FFA6A6A6" } },
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function formatTrackerDate(d: Date) {
+  return `${String(d.getDate()).padStart(2, "0")}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+}
+
+function uniqueSheetName(raw: string, used: Set<string>): string {
+  const clean = (raw || "Tasks").replace(/[\\/?*[\]:]/g, " ").replace(/\s+/g, " ").trim() || "Tasks";
+  let name = clean.slice(0, 31);
+  let i = 2;
+  while (used.has(name.toLowerCase())) {
+    const suffix = ` (${i++})`;
+    name = clean.slice(0, 31 - suffix.length) + suffix;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+/** Live export in the client's Progress Tracker layout (ExcelJS styled sheets). */
+async function buildStyledTasksWorkbook(
+  tasks: Awaited<ReturnType<typeof listTasks>>,
+  projects: { id: string; name: string }[],
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "ERAM Tracker";
+  wb.created = new Date();
+
+  const updatedLabel = formatTrackerDate(new Date());
+  const usedNames = new Set<string>();
+
+  // Group tasks by project in project sortOrder, then any unassigned tasks
+  const groups: { name: string; items: typeof tasks }[] = [];
+  for (const p of projects) {
+    const items = tasks.filter((t) => t.projectId === p.id);
+    if (items.length) groups.push({ name: p.name, items });
+  }
+  const unassigned = tasks.filter((t) => !t.projectId);
+  if (unassigned.length) groups.push({ name: "Unassigned", items: unassigned });
+  if (!groups.length) groups.push({ name: "Tasks", items: [] });
+
+  const colWidths = [7, 16, 58, 12, 18, 18, 18, 16, 16, 20, 22];
+
+  for (const group of groups) {
+    const ws = wb.addWorksheet(uniqueSheetName(group.name, usedNames), {
+      views: [{ state: "frozen", ySplit: 6 }],
+    });
+    ws.columns = colWidths.map((width) => ({ width }));
+
+    const completedCount = group.items.filter((t) => t.status === "done").length;
+    const ongoingCount = group.items.filter((t) => ["progress", "qa", "uat"].includes(t.status)).length;
+    const plannedCount = group.items.filter((t) => t.status === "pending" || t.status === "hold").length;
+    const totalCount = group.items.length;
+
+    // Row 1: Title banner
+    ws.mergeCells("A1:K1");
+    const r1 = ws.getRow(1);
+    r1.height = 24;
+    const titleCell = ws.getCell("A1");
+    titleCell.value = `${group.name} – Progress Tracker (updated ${updatedLabel})`;
+    titleCell.font = { name: "Calibri", size: 12, bold: true, color: { argb: "FF1F3864" } };
+    titleCell.alignment = { vertical: "middle", horizontal: "left" };
+
+    // Row 2: Spacer
+    ws.getRow(2).height = 8;
+
+    // Row 3: ISSUE STATUS SUMMARY bar
+    ws.getRow(3).height = 22;
+    const summaryHeaders: { range: string; text: string; fill: string; color: string; align: "left" | "center" }[] = [
+      { range: "A3:C3", text: "ISSUE STATUS SUMMARY", fill: "FF1F3864", color: "FFFFFFFF", align: "left" },
+      { range: "D3:E3", text: "Completed", fill: "FFC6EFCE", color: "FF006100", align: "center" },
+      { range: "F3:G3", text: "Ongoing", fill: "FFFFE699", color: "FF9C6500", align: "center" },
+      { range: "H3:I3", text: "Planned", fill: "FFD9E1F2", color: "FF1F4E78", align: "center" },
+      { range: "J3:K3", text: "Total", fill: "FF1F3864", color: "FFFFFFFF", align: "center" },
+    ];
+    for (const h of summaryHeaders) {
+      ws.mergeCells(h.range);
+      const cell = ws.getCell(h.range.split(":")[0]);
+      cell.value = h.text;
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: h.fill } };
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: h.color } };
+      cell.alignment = { vertical: "middle", horizontal: h.align, indent: h.align === "left" ? 1 : 0 };
+      cell.border = HEADER_BORDER;
+    }
+
+    // Row 4: Count row
+    ws.getRow(4).height = 26;
+    ws.mergeCells("A4:C4");
+    const countLabel = ws.getCell("A4");
+    countLabel.value = "Count";
+    countLabel.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF595959" } };
+    countLabel.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+    countLabel.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+    countLabel.border = HEADER_BORDER;
+
+    const countCells: { range: string; value: number; color: string }[] = [
+      { range: "D4:E4", value: completedCount, color: "FF006100" },
+      { range: "F4:G4", value: ongoingCount, color: "FF9C6500" },
+      { range: "H4:I4", value: plannedCount, color: "FF1F4E78" },
+      { range: "J4:K4", value: totalCount, color: "FF1F3864" },
+    ];
+    for (const c of countCells) {
+      ws.mergeCells(c.range);
+      const cell = ws.getCell(c.range.split(":")[0]);
+      cell.value = c.value;
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+      cell.font = { name: "Calibri", size: 13, bold: true, color: { argb: c.color } };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+      cell.border = THIN_BORDER;
+    }
+
+    // Row 5: Spacer
+    ws.getRow(5).height = 10;
+
+    // Row 6: Table Header Row
+    const headerRow = ws.getRow(6);
+    headerRow.height = 28;
+    TASK_UPLOAD_HEADER.forEach((title, idx) => {
+      const cell = headerRow.getCell(idx + 1);
+      cell.value = title;
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFC6EFCE" } };
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF004D00" } };
+      cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+      cell.border = HEADER_BORDER;
+    });
+
+    // Rows 7+: Task Rows
+    group.items.forEach((t, i) => {
+      const row = ws.getRow(7 + i);
+      const vals: (string | number)[] = [
+        t.sno,
+        t.subModule,
+        t.title,
+        t.type,
+        t.assignees.map((a) => a.developer.name).join(" & "),
+        PROGRESS_STATUS_LABEL[t.status] ?? "Planned",
+        t.reqStatus,
+        t.branch,
+        t.endUsers,
+        t.testStatus,
+        t.acceptStatus,
+      ];
+      const bg = i % 2 === 1 ? "FFF7F9FC" : "FFFFFFFF";
+      row.height = Math.max(22, Math.ceil(Math.max(1, t.title.length) / 52) * 15 + 6);
+      vals.forEach((val, colIdx) => {
+        const cell = row.getCell(colIdx + 1);
+        cell.value = val;
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: bg } };
+        cell.font = { name: "Calibri", size: 10, color: { argb: "FF1F2937" } };
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: colIdx === 2 ? "left" : "center",
+          wrapText: true,
+        };
+        cell.border = THIN_BORDER;
+      });
+    });
+
+    ws.autoFilter = {
+      from: { row: 6, column: 1 },
+      to: { row: Math.max(6, 6 + group.items.length), column: TASK_UPLOAD_HEADER.length },
+    };
+  }
+
+  // Dashboard sheet with live summary tables
+  if (tasks.length > 0) {
+    const dash = wb.addWorksheet(uniqueSheetName("Dashboard", usedNames));
+    dash.columns = [{ width: 28 }, { width: 14 }, { width: 4 }, { width: 28 }, { width: 14 }];
+    dash.getRow(1).height = 24;
+    const dt = dash.getCell("A1");
+    dt.value = `Progress Tracker — Dashboard (updated ${updatedLabel})`;
+    dt.font = { name: "Calibri", size: 12, bold: true, color: { argb: "FF1F3864" } };
+
+    const writeBreakdown = (startRow: number, startCol: number, heading: string, counts: [string, number][]) => {
+      const hr = dash.getRow(startRow);
+      hr.height = 22;
+      for (const [offset, label] of [[0, heading], [1, "Count"]] as const) {
+        const c = hr.getCell(startCol + offset);
+        c.value = label;
+        c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F3864" } };
+        c.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        c.alignment = { vertical: "middle", horizontal: offset === 0 ? "left" : "center", indent: offset === 0 ? 1 : 0 };
+        c.border = HEADER_BORDER;
+      }
+      counts.forEach(([k, v], idx) => {
+        const r = dash.getRow(startRow + 1 + idx);
+        r.height = 20;
+        const c1 = r.getCell(startCol);
+        const c2 = r.getCell(startCol + 1);
+        c1.value = k;
+        c2.value = v;
+        c1.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+        c2.alignment = { vertical: "middle", horizontal: "center" };
+        c1.border = THIN_BORDER;
+        c2.border = THIN_BORDER;
+      });
+      return startRow + counts.length + 2;
+    };
+
+    const tally = (fn: (t: (typeof tasks)[number]) => string): [string, number][] => {
+      const m = new Map<string, number>();
+      for (const t of tasks) {
+        const k = fn(t) || "(Blank)";
+        m.set(k, (m.get(k) ?? 0) + 1);
+      }
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+
+    let leftRow = 3;
+    leftRow = writeBreakdown(leftRow, 1, "Development Status", [
+      ["Completed", tasks.filter((t) => t.status === "done").length],
+      ["Ongoing", tasks.filter((t) => ["progress", "qa", "uat"].includes(t.status)).length],
+      ["Planned", tasks.filter((t) => t.status === "pending" || t.status === "hold").length],
+      ["Total", tasks.length],
+    ]);
+    writeBreakdown(leftRow, 1, "Module", tally((t) => t.subModule));
+
+    let rightRow = 3;
+    rightRow = writeBreakdown(rightRow, 4, "Req.Type", tally((t) => t.type));
+    writeBreakdown(rightRow, 4, "EndUser Testing Status", tally((t) => t.testStatus));
+  }
+
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 /** Task-specific Excel export and upload template. */
 export async function buildTasksWorkbook(
   filters: TaskFilters,
   template = false,
 ): Promise<{ buffer: Buffer; fileName: string }> {
-  const [projects, companies] = await Promise.all([
-    db.project.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
-    db.company.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
-  ]);
-
-  const wb = XLSX.utils.book_new();
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const projects = await db.project.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
 
   if (template) {
+    const wb = XLSX.utils.book_new();
+    const templateHeader = [
+      "S.No",
+      "Project",
+      "Module",
+      "Details",
+      "Req.Type",
+      "Developer Name",
+      "Development Status",
+      "Requirement Status",
+      "Branch",
+      "EndUsers",
+      "EndUser Testing Status",
+      "EndUser Acceptance Status",
+    ];
     const example: Row[] = [
       {
         "S.No": 1,
+        Project: projects[0]?.name ?? "ERAM TRACKER",
         Module: "Finance",
         Details: "PettyCash Payment Report (example row: replace or delete)",
         "Req.Type": "Report",
-        "Requirement Status": "Completed",
         "Developer Name": "Riyaz & Arun",
         "Development Status": "In-Progress",
-        Company: companies[0]?.code || companies[0]?.name || "ECL",
+        "Requirement Status": "Completed",
         Branch: "MPD, SMP",
         EndUsers: "Finance Team",
         "EndUser Testing Status": "Open",
         "EndUser Acceptance Status": "Open",
-        Project: projects[0]?.name ?? "SAP B1",
-        Ref: `${projects[0]?.code ?? "SAP"}-001`,
-        Priority: "High",
-        "Progress %": 50,
-        "Start Date": dateStr,
-        "Due Date": dateStr,
-        "Completed Date": "",
-        "Est Hours": 16,
-        Version: "1.0",
-        Description: "Detailed petty cash report for branches",
-        Notes: "Testing in progress",
       },
     ];
 
-    XLSX.utils.book_append_sheet(wb, sheet(example, TASK_HEADER), "Tasks");
+    XLSX.utils.book_append_sheet(wb, sheet(example, templateHeader), "Tasks");
 
     const helpRows: (string | number)[][] = [
       ["Tasks Upload Guide & Allowed Values"],
       [],
       ["Column", "Allowed Values / Instructions"],
+      ["S.No", "Whole number (e.g. 1, 2, 3). If matching an existing task in the Project, it updates it. If blank, auto-numbered."],
+      ["Project", "Optional. Project name or code (e.g. ERAM TRACKER). If blank, uses the Project selected in the upload dialog."],
+      ["Module", "Functional module (e.g. Finance, HR, Sales, Purchase, Operation, Invoice, General, Common)"],
       ["Details", "Required. The description or title of the task."],
-      ["Project", projects.length ? `System or project name (e.g. ${projects.map(p => p.name).join(", ")})` : "Project name"],
-      ["Development Status", "Open, In-Progress, Testing, UAT, Completed, On Hold (or Open / not started, Testing / QA, On hold / Blocked)"],
+      ["Req.Type", ...TASK_TYPES],
+      ["Developer Name", "Developer name or multiple developers separated by & or comma (e.g. 'Riyaz & Arun')"],
+      ["Development Status", "Open, In-Progress, Testing, UAT, Completed, On Hold"],
       ["Requirement Status", ...REQ_STATUSES],
+      ["Branch", "Division or branch names (e.g. MPD, SMP, TSS, Qatar, Trading, Floor, All 6 Division)"],
+      ["EndUsers", "Business user team or name (e.g. Finance Team, HR Team, Sales Team)"],
       ["EndUser Testing Status", ...TEST_STATUSES],
       ["EndUser Acceptance Status", ...ACCEPT_STATUSES],
-      ["Req.Type", ...TASK_TYPES],
-      ["Priority", "Critical, High, Medium, Low"],
-      ["Developer Name", "Developer name or multiple developers separated by & or comma (e.g. 'Riyaz & Arun')"],
-      ["Dates", "YYYY-MM-DD format (e.g. 2026-11-28) or standard Excel date cells"],
-      ["Progress %", "Number from 0 to 100"],
-      ["S.No", "Whole number (e.g. 1, 2, 3). If matching an existing task in that Project, it updates it. If blank, auto-numbered."],
     ];
 
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(helpRows), "Allowed Values");
@@ -225,82 +484,7 @@ export async function buildTasksWorkbook(
 
   // Live export based on current filters
   const tasks = await listTasks(filters);
-  const taskRow = (t: (typeof tasks)[number]): Row => ({
-    "S.No": t.sno,
-    Module: t.subModule,
-    Details: t.title,
-    "Req.Type": t.type,
-    "Requirement Status": t.reqStatus,
-    "Developer Name": t.assignees.map(a => a.developer.name).join(" & "),
-    "Development Status": DEV_LABEL[t.status] ?? t.status,
-    Company: t.company ? t.company.code || t.company.name : "",
-    Branch: t.branch,
-    EndUsers: t.endUsers,
-    "EndUser Testing Status": t.testStatus,
-    "EndUser Acceptance Status": t.acceptStatus,
-    Project: t.project?.name ?? "",
-    Ref: `${t.project?.code ?? "GEN"}-${String(t.sno).padStart(3, "0")}`,
-    Priority: t.priority ?? "",
-    "Progress %": progressOf(t),
-    "Start Date": dayStr(t.startDate),
-    "Due Date": dayStr(t.dueDate),
-    "Completed Date": dayStr(t.completedDate),
-    "Est Hours": t.estHours != null ? Number(t.estHours) : "",
-    Version: t.version,
-    Description: t.description,
-    Notes: t.notes,
-  });
-
-  const taskRows = tasks.map(taskRow);
-  XLSX.utils.book_append_sheet(wb, sheet(taskRows, TASK_HEADER), "Tasks");
-
-  // Summary Sheet
-  if (tasks.length > 0) {
-    const summaryRows: Row[] = [];
-    const sumRow = (p: string, m: string, G: typeof tasks): Row => ({
-      Project: p,
-      Module: m,
-      Total: G.length,
-      Screens: G.filter(i => i.type === "Screen").length,
-      Reports: G.filter(i => i.type === "Report").length,
-      Process: G.filter(i => i.type === "Process").length,
-      "Dev Completed": G.filter(i => i.status === "done").length,
-      "Dev In-Progress": G.filter(i => ["progress", "qa", "uat"].includes(i.status)).length,
-      "Dev Open": G.filter(i => i.status === "pending" || i.status === "hold").length,
-      "EU Testing Completed": G.filter(i => i.testStatus === "Completed").length,
-      "EU Accepted": G.filter(i => i.acceptStatus === "Accepted").length,
-      "Progress %": G.length ? Math.round(G.reduce((a, i) => a + progressOf(i), 0) / G.length) : 0,
-    });
-
-    const projectIds = [...new Set(tasks.map(t => t.projectId).filter(Boolean))] as string[];
-    for (const pid of projectIds) {
-      const projObj = projects.find(p => p.id === pid);
-      const pname = projObj?.name ?? "Other";
-      const L = tasks.filter(t => t.projectId === pid);
-      for (const m of [...new Set(L.map(t => t.subModule))].sort()) {
-        summaryRows.push(sumRow(pname, m || "(no module)", L.filter(t => t.subModule === m)));
-      }
-      summaryRows.push(sumRow(pname, "TOTAL", L));
-    }
-    XLSX.utils.book_append_sheet(
-      wb,
-      sheet(summaryRows, [
-        "Project",
-        "Module",
-        "Total",
-        "Screens",
-        "Reports",
-        "Process",
-        "Dev Completed",
-        "Dev In-Progress",
-        "Dev Open",
-        "EU Testing Completed",
-        "EU Accepted",
-        "Progress %",
-      ]),
-      "Summary",
-    );
-  }
+  const buf = await buildStyledTasksWorkbook(tasks, projects);
 
   let selectedProjectName = "";
   if (filters.project && filters.project !== "_none") {
@@ -308,8 +492,8 @@ export async function buildTasksWorkbook(
     if (found) selectedProjectName = `_${found.name.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   }
 
+  const dateStr = new Date().toISOString().slice(0, 10);
   const fileName = `Tasks${selectedProjectName}_${dateStr}.xlsx`;
-  const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer" }) as Buffer;
   return { buffer: buf, fileName };
 }
 

@@ -290,6 +290,52 @@ export async function deleteTask(id: string): Promise<ActionResult> {
   return { ok: true };
 }
 
+const bulkDeleteInput = z.array(z.string().min(1)).min(1, "Select at least one task.").max(5000);
+
+export async function deleteTasks(ids: string[]): Promise<ActionResult<{ deleted: number }>> {
+  const viewer = await requireViewer();
+  if (!canManage(viewer))
+    return fail("Only admins and project managers can delete tasks.");
+  const parsed = bulkDeleteInput.safeParse(ids);
+  if (!parsed.success) return fail(parsed.error.issues[0].message);
+
+  const uniqueIds = [...new Set(parsed.data)];
+  const deleted = await db.$transaction(
+    async (tx) => {
+      await lockSno(tx);
+      const targets = await tx.task.findMany({
+        where: { id: { in: uniqueIds } },
+        select: { id: true, projectId: true },
+      });
+      if (!targets.length) return 0;
+
+      const res = await tx.task.deleteMany({
+        where: { id: { in: targets.map((t) => t.id) } },
+      });
+
+      const projectIds = [...new Set(targets.map((t) => t.projectId).filter((p): p is string => Boolean(p)))];
+      for (const pid of projectIds) {
+        await resequenceProjectTasks(tx, pid);
+      }
+
+      await tx.auditEntry.create({
+        data: {
+          accountId: viewer.id,
+          action: "delete",
+          entity: "task",
+          entityId: "",
+          label: `Bulk deleted ${res.count} task${res.count === 1 ? "" : "s"}`,
+        },
+      });
+      return res.count;
+    },
+    { timeout: 60_000 },
+  );
+
+  revalidatePath("/", "layout");
+  return { ok: true, data: { deleted } };
+}
+
 /** Renumber tasks 1..N per project (one project, or all), keeping their current order. */
 export async function renumberTasks(
   projectId?: string | null,
