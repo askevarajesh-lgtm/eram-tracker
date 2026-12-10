@@ -8,6 +8,9 @@ import { fmtDay, today } from "@/lib/dates";
 import { addDays } from "@/lib/work";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
+import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { useUrlUpdate } from "@/components/ui/useUrl";
 import { useCompose } from "@/components/shared/compose/Compose";
 import { AntInput, AntTextArea, AntSelect, AntDatePicker, AntTimePicker, AntCheckbox } from "@/components/ui/antd";
@@ -347,8 +350,18 @@ function MeetingForm({
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof MeetingDTO>(k: K, v: MeetingDTO[K]) =>
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof MeetingDTO>>({});
+  const set = <K extends keyof MeetingDTO>(k: K, v: MeetingDTO[K]) => {
     setF((x) => ({ ...x, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
 
   const attendees = (m: MeetingDTO) => [
     ...developers
@@ -408,6 +421,24 @@ function MeetingForm({
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const v = validateRules<keyof MeetingDTO>([
+      { field: "title", check: () => (!f.title.trim() ? "Give the meeting a title." : null) },
+      { field: "date", check: () => (!f.date.trim() ? "Pick a meeting date." : null) },
+      {
+        field: "endTime",
+        check: () =>
+          f.startTime && f.endTime && f.endTime <= f.startTime
+            ? "End time must be after the start."
+            : null,
+      },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     start(async () => {
       setError("");
       const r = await saveMeeting({
@@ -417,9 +448,10 @@ function MeetingForm({
       });
       if (!r.ok) {
         setError(r.error);
+        toast.error(r.error);
         return;
       }
-      toast(meeting ? "Saved" : "Meeting scheduled");
+      toast.success(meeting ? "Meeting saved" : "Meeting scheduled");
       onClose();
       if (!meeting && attendees(f).length) invite(f);
       router.refresh();
@@ -431,17 +463,24 @@ function MeetingForm({
     label: string,
     extra: React.InputHTMLAttributes<HTMLInputElement> = {},
     full = false
-  ) => (
-    <div className={"field" + (full ? " full" : "")}>
-      <label htmlFor={"mt_" + k}>{label}</label>
-      <AntInput
-        id={"mt_" + k}
-        value={f[k]}
-        onChange={(e) => set(k, e.target.value)}
-        {...extra}
-      />
-    </div>
-  );
+  ) => {
+    const ferr = fieldErrors[k];
+    const isReq = !!extra.required;
+    const { required: _req, ...restExtra } = extra;
+    return (
+      <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
+        <label htmlFor={"mt_" + k}>{label}{isReq && <RequiredMark />}</label>
+        <AntInput
+          id={"mt_" + k}
+          value={f[k]}
+          onChange={(e) => set(k, e.target.value)}
+          aria-required={isReq}
+          {...restExtra}
+        />
+        <FieldError message={ferr} />
+      </div>
+    );
+  };
 
   const recs = records.filter(
     (r) => !uq || (r.name + " " + r.sub).toLowerCase().includes(uq.toLowerCase())
@@ -452,7 +491,7 @@ function MeetingForm({
       title={meeting ? "Meeting" : "Schedule meeting"}
       dirty={dirty}
       onClose={onClose}
-      footer={
+      footer={({ requestClose }) => (
         <>
           <span>
             {meeting && canEdit && (
@@ -460,17 +499,27 @@ function MeetingForm({
                 className="btn danger"
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  confirm("Delete this meeting?") &&
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Delete this meeting?",
+                    message: `Are you sure you want to delete "${meeting.title}"? This action cannot be undone.`,
+                    confirmLabel: "Delete",
+                    cancelLabel: "Cancel",
+                    danger: true,
+                  });
+                  if (!ok) return;
                   start(async () => {
                     const r = await deleteMeeting(meeting.id);
                     if (r.ok) {
-                      toast("Meeting deleted");
+                      toast.success("Meeting deleted");
                       onClose();
                       router.refresh();
-                    } else setError(r.error);
-                  })
-                }
+                    } else {
+                      setError(r.error);
+                      toast.error(r.error);
+                    }
+                  });
+                }}
               >
                 Delete
               </button>
@@ -487,9 +536,10 @@ function MeetingForm({
                     const r = await meetingActionsToTasks(meeting.id);
                     if (!r.ok) {
                       setError(r.error);
+                      toast.error(r.error);
                       return;
                     }
-                    toast(
+                    toast.success(
                       `${r.data!.count} task${
                         r.data!.count === 1 ? "" : "s"
                       } created`
@@ -538,13 +588,7 @@ function MeetingForm({
             <button
               className="btn"
               type="button"
-              onClick={() => {
-                if (
-                  !dirty ||
-                  confirm("You have unsaved changes. Close without saving?")
-                )
-                  onClose();
-              }}
+              onClick={requestClose}
             >
               Cancel
             </button>
@@ -560,9 +604,9 @@ function MeetingForm({
             )}
           </div>
         </>
-      }
+      )}
     >
-      <form className="form" id="meetform" onSubmit={save}>
+      <form className="form" id="meetform" noValidate onSubmit={save}>
         {input(
           "title",
           "Title",
@@ -591,13 +635,14 @@ function MeetingForm({
             options={["Planned", "Done", "Cancelled"].map((s) => [s, s])}
           />
         </div>
-        <div className="field">
-          <label htmlFor="mt_d">Date</label>
+        <div className={"field" + (fieldErrors.date ? " has-error" : "")}>
+          <label htmlFor="mt_d">Date<RequiredMark /></label>
           <AntDatePicker
             id="mt_d"
             value={f.date}
             onChange={(e) => set("date", e.target.value)}
           />
+          <FieldError message={fieldErrors.date} />
         </div>
         <div className="field">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -609,13 +654,14 @@ function MeetingForm({
                 onChange={(e) => set("startTime", e.target.value)}
               />
             </div>
-            <div className="field">
+            <div className={"field" + (fieldErrors.endTime ? " has-error" : "")}>
               <label htmlFor="mt_e">End</label>
               <AntTimePicker
                 id="mt_e"
                 value={f.endTime}
                 onChange={(e) => set("endTime", e.target.value)}
               />
+              <FieldError message={fieldErrors.endTime} />
             </div>
           </div>
         </div>

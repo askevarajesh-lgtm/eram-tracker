@@ -2535,6 +2535,37 @@ tbody tr:hover td {
     color: var(--muted)
 }
 
+.req-star {
+    color: var(--bad);
+    margin-left: 3px;
+    font-weight: 700;
+}
+
+.field-error-msg {
+    color: var(--bad);
+    font: 500 12px var(--body);
+    margin-top: 2px;
+}
+
+.field.has-error input,
+.field.has-error select,
+.field.has-error textarea,
+.field.has-error .ant-select-selector,
+.field.has-error .ant-picker,
+.field.has-error .ant-input,
+.field.has-error .ant-input-affix-wrapper {
+    border-color: var(--bad) !important;
+}
+
+.field.has-error input:focus,
+.field.has-error select:focus,
+.field.has-error textarea:focus,
+.field.has-error .ant-picker-focused,
+.field.has-error .ant-input-focused,
+.field.has-error .ant-input-affix-wrapper-focused {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent) !important;
+}
+
 .field input,
 .field select,
 .field textarea {

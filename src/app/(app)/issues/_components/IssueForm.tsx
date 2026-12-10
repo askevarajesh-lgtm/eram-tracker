@@ -8,6 +8,8 @@ import { Chip } from "@/components/ui/Chip";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { SlaCell } from "./IssuesView";
 import type { IssueDTO, IssueViewer, Sla } from "./types";
 import { Files } from "@/components/ui/Files";
@@ -34,25 +36,55 @@ export function IssueForm({ issue, lookups, sla, viewer, now, onClose }: Props) 
   }), [issue]);
   const [f, setF] = useState(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof Form>>({});
   const [busy, start] = useTransition();
   const [loads, setLoads] = useState<DevLoadLite[] | null>(null);
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setF(p => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after: () => void) => start(async () => {
     setError("");
     const r = await fn();
-    if (!r.ok) { setError(r.error ?? "Something went wrong"); return; }
+    if (!r.ok) {
+      const msg = r.error ?? "Something went wrong";
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     after();
   });
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const v = validateRules<keyof Form>([
+      { field: "title", check: () => (!f.title.trim() ? "Describe the issue." : null) },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     start(async () => {
       setError("");
       const r = await saveIssue({ ...f, id: issue?.id });
-      if (!r.ok) { setError(r.error); return; }
-      toast(issue ? "Saved" : r.data!.pendingApproval ? `Issue ${r.data!.id} raised and sent for approval` : `Issue ${r.data!.id} raised`);
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(issue ? "Issue saved" : r.data!.pendingApproval ? `Issue ${r.data!.id} raised and sent for approval` : `Issue ${r.data!.id} raised`);
       onClose();
     });
   };
@@ -60,15 +92,20 @@ export function IssueForm({ issue, lookups, sla, viewer, now, onClose }: Props) 
   const decide = (d: "approved" | "rejected") => {
     const note = d === "rejected" ? prompt("Reason for rejecting:") ?? "" : "";
     if (d === "rejected" && !note.trim()) return;
-    run(() => decideIssue(issue!.id, d, note), () => toast(d === "approved" ? "Approved" : "Rejected"));
+    run(() => decideIssue(issue!.id, d, note), () => toast.success(d === "approved" ? "Approved" : "Rejected"));
   };
 
-  const input = (k: "title" | "raisedBy" | "contact", label: string, placeholder = "", full = false) => (
-    <div className={"field" + (full ? " full" : "")}>
-      <label htmlFor={"iz_" + k}>{label}</label>
-      <AntInput id={"iz_" + k} value={f[k]} placeholder={placeholder} onChange={e => set(k, e.target.value)} required={k === "title"} autoFocus={k === "title" && !issue} />
-    </div>
-  );
+  const input = (k: "title" | "raisedBy" | "contact", label: string, placeholder = "", full = false) => {
+    const ferr = fieldErrors[k];
+    const isReq = k === "title";
+    return (
+      <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
+        <label htmlFor={"iz_" + k}>{label}{isReq && <RequiredMark />}</label>
+        <AntInput id={"iz_" + k} value={f[k]} placeholder={placeholder} onChange={e => set(k, e.target.value)} aria-required={isReq} autoFocus={k === "title" && !issue} />
+        <FieldError message={ferr} />
+      </div>
+    );
+  };
 
   return (
     <Panel
@@ -101,7 +138,7 @@ export function IssueForm({ issue, lookups, sla, viewer, now, onClose }: Props) 
         </>
       )}
     >
-      <form className="form" id="issueform" onSubmit={save}>
+      <form className="form" id="issueform" noValidate onSubmit={save}>
         {input("title", "Issue", "e.g. Payroll posting fails for SMP", true)}
         <div className="field full">
           <label htmlFor="iz_d">Details</label>

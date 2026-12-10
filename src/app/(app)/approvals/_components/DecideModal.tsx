@@ -5,6 +5,7 @@ import { Check, X, AlertTriangle, CheckCircle2, User, Sparkles, Send } from "luc
 import { Panel } from "@/components/ui/Panel";
 import { AntCheckbox, AntTextArea, AntInput } from "@/components/ui/antd";
 import { toast } from "@/components/ui/Toaster";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
 import { useCompose } from "@/components/shared/compose/Compose";
 import { decideIssue } from "@/server/issues";
 import { decideTask, decideChange } from "@/server/approvals";
@@ -24,6 +25,7 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
   const [convert, setConvert] = useState(true);
   const [message, setMessage] = useState(true);
   const [error, setError] = useState("");
+  const [noteError, setNoteError] = useState("");
   const [busy, start] = useTransition();
   const compose = useCompose();
   const approve = act === "approve";
@@ -48,9 +50,13 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
 
   const handleAction = () => {
     if (!approve && !note.trim()) {
-      setError("Please provide a reason for rejecting this item.");
+      const msg = "Please provide a reason for rejecting this item.";
+      setNoteError(msg);
+      setError("");
+      toast.error(msg);
       return;
     }
+    setNoteError("");
 
     start(async () => {
       setError("");
@@ -63,11 +69,13 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
           : await decideChange(q.id, decision, note, convert);
 
       if (!res.ok) {
-        setError(res.error || "Action failed");
+        const msg = res.error || "Action failed";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
-      toast(
+      toast.success(
         approve
           ? q.kind === "change" && convert
             ? `Change request ${q.ref} approved and task created`
@@ -328,9 +336,9 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
         )}
 
         {/* Notes & Feedback */}
-        <div className="field full">
+        <div className={"field full" + (!approve && noteError ? " has-error" : "")}>
           <label htmlFor="ap_note" style={{ fontWeight: 600 }}>
-            {approve ? "Approval Note / Instructions (Optional)" : "Reason for Rejection *"}
+            {approve ? "Approval Note / Instructions (Optional)" : <>Reason for Rejection<RequiredMark /></>}
           </label>
           <AntTextArea
             id="ap_note"
@@ -338,6 +346,7 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
             value={note}
             onChange={(e) => {
               setNote(e.target.value);
+              if (noteError) setNoteError("");
               if (error) setError("");
             }}
             placeholder={
@@ -347,6 +356,7 @@ export function DecideModal({ q, act, developers, onClose }: DecideModalProps) {
             }
             autoFocus={!approve}
           />
+          {!approve && <FieldError message={noteError} />}
         </div>
 
         {/* Messaging Toggle */}

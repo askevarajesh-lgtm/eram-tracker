@@ -4,6 +4,8 @@ import { createAccount, deleteAccount, updateAccount } from "@/server/accounts";
 import { Chip } from "@/components/ui/Chip";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { isValidEmail, validateRules, type FieldErrors } from "@/lib/form-validation";
 import { AntInput, AntSelect, AntCheckbox, AntTable, type ColumnsType } from "@/components/ui/antd";
 import { RecordActions } from "@/components/ui/RecordActions";
 import { AccountDetailModal, type AccountRow } from "./AccountDetailModal";
@@ -151,23 +153,64 @@ function AccountForm({ account, meId, developers, onClose }: { account: AccountR
   }), [account]);
   const [f, setF] = useState(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof typeof f>>({});
   const [busy, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(p => ({ ...p, [k]: v }));
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
+    setF(p => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
   const locked = !!account && (account.isOwner || account.id === meId);
   // developers not linked to another account
   const devOptions = developers.filter(d => !d.accountId || d.accountId === account?.id);
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const v = validateRules<keyof typeof f>([
+      { field: "name", check: () => (!f.name.trim() ? "Enter a name." : null) },
+      {
+        field: "email",
+        check: () => {
+          if (account) return null;
+          if (!f.email.trim()) return "Enter an email address.";
+          return !isValidEmail(f.email) ? "Enter a valid email." : null;
+        },
+      },
+      {
+        field: "password",
+        check: () => {
+          if (!account && !f.password) return "Enter a temporary password.";
+          if (f.password && f.password.length < 8) return "Use a password of at least 8 characters.";
+          return null;
+        },
+      },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     start(async () => {
       setError("");
       const role = f.role as "Admin" | "Viewer";
       const r = account
         ? await updateAccount({ id: account.id, name: f.name, role, developerId: f.developerId, active: f.active, password: f.password })
         : await createAccount({ name: f.name, email: f.email, password: f.password, role, developerId: f.developerId });
-      if (!r.ok) { setError(r.error); return; }
-      toast(account ? (f.password ? "Saved. Give them the new temporary password." : "Saved") : "Account created. Give them the temporary password.");
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(account ? (f.password ? "Saved. Give them the new temporary password." : "Account saved") : "Account created. Give them the temporary password.");
       onClose();
     });
   };
@@ -178,14 +221,22 @@ function AccountForm({ account, meId, developers, onClose }: { account: AccountR
       subtitle={account ? account.email : "They sign in with this email and the temporary password, then change it under My account."}
       dirty={dirty}
       onClose={onClose}
-      footer={<><span /><div>
-        <button className="btn" type="button" onClick={() => { if (!dirty || confirm("You have unsaved changes. Close without saving?")) onClose(); }}>Cancel</button>
+      footer={({ requestClose }) => <><span /><div>
+        <button className="btn" type="button" onClick={requestClose}>Cancel</button>
         <button className="btn primary" type="submit" form="accform" disabled={busy}>{busy ? "Saving…" : account ? "Save" : "Create account"}</button>
       </div></>}
     >
-      <form className="form" id="accform" onSubmit={save}>
-        <div className="field"><label htmlFor="a_name">Name</label><AntInput id="a_name" required value={f.name} onChange={e => set("name", e.target.value)} autoFocus={!account} /></div>
-        <div className="field"><label htmlFor="a_email">Email</label><AntInput id="a_email" type="email" required value={f.email} disabled={!!account} onChange={e => set("email", e.target.value)} /></div>
+      <form className="form" id="accform" noValidate onSubmit={save}>
+        <div className={"field" + (fieldErrors.name ? " has-error" : "")}>
+          <label htmlFor="a_name">Name<RequiredMark /></label>
+          <AntInput id="a_name" aria-required value={f.name} onChange={e => set("name", e.target.value)} autoFocus={!account} />
+          <FieldError message={fieldErrors.name} />
+        </div>
+        <div className={"field" + (fieldErrors.email ? " has-error" : "")}>
+          <label htmlFor="a_email">Email{!account && <RequiredMark />}</label>
+          <AntInput id="a_email" type="email" aria-required={!account} value={f.email} disabled={!!account} onChange={e => set("email", e.target.value)} />
+          <FieldError message={fieldErrors.email} />
+        </div>
         <div className="field">
           <label htmlFor="a_role">Role</label>
           <AntSelect
@@ -206,12 +257,13 @@ function AccountForm({ account, meId, developers, onClose }: { account: AccountR
             options={devOptions.map(d => [d.id, `${d.name}${d.title ? ` · ${d.title}` : ""}`])}
           />
         </div>
-        <div className="field full">
-          <label htmlFor="a_pw">{account ? "Reset password (leave empty to keep the current one)" : "Temporary password"}</label>
+        <div className={"field full" + (fieldErrors.password ? " has-error" : "")}>
+          <label htmlFor="a_pw">{account ? "Reset password (leave empty to keep the current one)" : <>Temporary password<RequiredMark /></>}</label>
           <div style={{ display: "flex", gap: 8 }}>
-            <AntInput id="a_pw" value={f.password} minLength={8} required={!account} onChange={e => set("password", e.target.value)} className="mono" style={{ flex: 1 }} autoComplete="off" />
+            <AntInput id="a_pw" value={f.password} aria-required={!account} onChange={e => set("password", e.target.value)} className="mono" style={{ flex: 1 }} autoComplete="off" />
             <button className="btn" type="button" onClick={() => set("password", tempPassword())}>Generate</button>
           </div>
+          <FieldError message={fieldErrors.password} />
         </div>
         {account && (
           <div className="field full">

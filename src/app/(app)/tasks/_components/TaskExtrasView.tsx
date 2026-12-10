@@ -9,6 +9,7 @@ import { fmtDay, today } from "@/lib/dates";
 import { Chip } from "@/components/ui/Chip";
 import { Files } from "@/components/ui/Files";
 import { toast } from "@/components/ui/Toaster";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
 import { AntDatePicker, AntInput, AntSelect } from "@/components/ui/antd";
 
 const small: React.CSSProperties = { font: "13px var(--body)", padding: 6, border: "1px solid var(--line2)", borderRadius: 8, background: "var(--surface)", color: "var(--fg)", minWidth: 0 };
@@ -20,6 +21,7 @@ export function TaskExtrasView({ taskId, estHours, assigneeIds, developers, canE
 }) {
   const [x, setX] = useState<TaskExtras | null>(null);
   const [form, setForm] = useState({ date: today(), hours: "", note: "", dev: viewerDeveloperId || assigneeIds[0] || "" });
+  const [hoursError, setHoursError] = useState("");
   const [busy, start] = useTransition();
   const reload = () => taskExtras(taskId).then(r => { if (r) { setX(r); onLoaded?.(r); } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -27,14 +29,27 @@ export function TaskExtrasView({ taskId, estHours, assigneeIds, developers, canE
   if (!x) return <p className="muted field full" style={{ margin: 0 }}>Loading details…</p>;
 
   const logged = x.time.reduce((a, t) => a + t.hours, 0);
-  const add = () => start(async () => {
+  const add = () => {
     const h = Number(form.hours);
-    const r = await logTime(taskId, form.date, h, form.note, form.dev);
-    if (!r.ok) { toast(r.error); return; }
-    toast(`${h} h logged`);
-    setForm(f => ({ ...f, hours: "", note: "" }));
-    reload();
-  });
+    if (!form.hours.trim() || Number.isNaN(h) || !(h > 0 && h <= 24)) {
+      const msg = "Enter hours between 0 and 24.";
+      setHoursError(msg);
+      toast.error(msg);
+      return;
+    }
+    setHoursError("");
+    start(async () => {
+      const r = await logTime(taskId, form.date, h, form.note, form.dev);
+      if (!r.ok) {
+        setHoursError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(`${h} h logged`);
+      setForm(f => ({ ...f, hours: "", note: "" }));
+      reload();
+    });
+  };
 
   return (
     <>
@@ -70,12 +85,43 @@ export function TaskExtrasView({ taskId, estHours, assigneeIds, developers, canE
           </div>
         )}
         {canEdit && (
-          <div style={{ display: "grid", gridTemplateColumns: `140px 90px 1fr ${canManage ? "140px " : ""}auto`, gap: 6, alignItems: "center" }}>
-            <AntDatePicker aria-label="Date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
-            <AntInput aria-label="Hours" type="number" min={0.25} step={0.25} placeholder="Hours" value={form.hours} onChange={e => setForm({ ...form, hours: e.target.value })} />
-            <AntInput aria-label="What was done" placeholder="What was done" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} />
-            {canManage && <AntSelect aria-label="Developer" value={form.dev} empty="—" options={developers.map(d => [d.id, d.name])} onChange={e => setForm({ ...form, dev: e.target.value })} />}
-            <button className="btn" type="button" disabled={busy || !form.hours} onClick={add}>+ Log</button>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div style={{ display: "grid", gridTemplateColumns: `140px 90px 1fr ${canManage ? "140px " : ""}auto`, gap: 6, alignItems: "end" }}>
+              <div className="field">
+                <label htmlFor="tl_date">Date</label>
+                <AntDatePicker id="tl_date" aria-label="Date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
+              </div>
+              <div className={"field" + (hoursError ? " has-error" : "")}>
+                <label htmlFor="tl_hours">Hours<RequiredMark /></label>
+                <AntInput
+                  id="tl_hours"
+                  aria-label="Hours"
+                  aria-required
+                  type="number"
+                  min={0.25}
+                  max={24}
+                  step={0.25}
+                  placeholder="0.5"
+                  value={form.hours}
+                  onChange={e => {
+                    setForm({ ...form, hours: e.target.value });
+                    if (hoursError) setHoursError("");
+                  }}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="tl_note">What was done</label>
+                <AntInput id="tl_note" aria-label="What was done" placeholder="What was done" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} />
+              </div>
+              {canManage && (
+                <div className="field">
+                  <label htmlFor="tl_dev">Developer</label>
+                  <AntSelect id="tl_dev" aria-label="Developer" value={form.dev} empty="—" options={developers.map(d => [d.id, d.name])} onChange={e => setForm({ ...form, dev: e.target.value })} />
+                </div>
+              )}
+              <button className="btn" type="button" disabled={busy} onClick={add}>+ Log</button>
+            </div>
+            <FieldError message={hoursError} />
           </div>
         )}
       </div>

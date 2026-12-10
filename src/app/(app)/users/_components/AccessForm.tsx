@@ -6,6 +6,8 @@ import { deleteAccessRecord, saveAccessRecord } from "@/server/access";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { isValidEmail, validateRules, type FieldErrors } from "@/lib/form-validation";
 import { AntInput, AntSelect, AntCheckbox } from "@/components/ui/antd";
 import type { AccessRow, ProjectCard } from "./types";
 
@@ -43,9 +45,20 @@ export function AccessForm({ record, projects, pools, companies, departments, de
   }, [record, projects, pools, software, defaultCompanyId]);
   const [f, setF] = useState(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof Form>>({});
   const [busy, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setF(p => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
   const branches = companies.find(c => c.id === f.companyId)?.branches ?? [];
   const branchList = [...new Set([...branches, f.branch].filter(Boolean))];
   const deptList = [...new Set([...departments, f.dept].filter(Boolean))];
@@ -63,6 +76,17 @@ export function AccessForm({ record, projects, pools, companies, departments, de
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const v = validateRules<keyof Form>([
+      { field: "name", check: () => (!f.name.trim() ? "Enter a name." : null) },
+      { field: "email", check: () => (f.email.trim() && !isValidEmail(f.email) ? "Enter a valid email or leave it empty." : null) },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     start(async () => {
       setError("");
       const r = await saveAccessRecord({
@@ -71,8 +95,12 @@ export function AccessForm({ record, projects, pools, companies, departments, de
         apps: Object.entries(f.apps).filter(([, a]) => a.on).map(([projectId, a]) => ({ projectId, role: a.role })),
         licenceIds: Object.values(f.licences).filter(Boolean),
       });
-      if (!r.ok) { setError(r.error); return; }
-      toast(r.data!.dropped ? "Saved. Business-user licences were released because this person isn't a business user." : "Saved");
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(r.data!.dropped ? "Saved. Business-user licences were released because this person isn't a business user." : "Saved successfully");
       onClose();
     });
   };
@@ -89,18 +117,28 @@ export function AccessForm({ record, projects, pools, companies, departments, de
     if (!ok) return;
     start(async () => {
       const r = await deleteAccessRecord(record.id);
-      if (!r.ok) { setError(r.error); return; }
-      toast("Deleted. Their licences are free again.");
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success("Deleted. Their licences are free again.");
       onClose();
     });
   };
 
-  const text = (k: "name" | "email" | "sapCode" | "branch" | "dept" | "designation", label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <div className="field">
-      <label htmlFor={"u_" + k}>{label}</label>
-      <AntInput id={"u_" + k} value={f[k]} onChange={e => set(k, e.target.value)} {...props} />
-    </div>
-  );
+  const text = (k: "name" | "email" | "sapCode" | "branch" | "dept" | "designation", label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => {
+    const ferr = fieldErrors[k];
+    const isReq = !!props.required;
+    const { required: _req, ...restProps } = props;
+    return (
+      <div className={"field" + (ferr ? " has-error" : "")}>
+        <label htmlFor={"u_" + k}>{label}{isReq && <RequiredMark />}</label>
+        <AntInput id={"u_" + k} value={f[k]} onChange={e => set(k, e.target.value)} aria-required={isReq} {...restProps} />
+        <FieldError message={ferr} />
+      </div>
+    );
+  };
 
   return (
     <Panel
@@ -118,7 +156,7 @@ export function AccessForm({ record, projects, pools, companies, departments, de
         </>
       )}
     >
-      <form className="form" id="accessform" onSubmit={save}>
+      <form className="form" id="accessform" noValidate onSubmit={save}>
         {text("name", "Name", { required: true, autoFocus: !record })}
         {text("email", "Email", { type: "email" })}
         <div className="field">

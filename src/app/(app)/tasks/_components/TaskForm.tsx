@@ -8,6 +8,8 @@ import { deleteTask, saveTask, type TaskInput } from "@/server/tasks";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { Chip } from "@/components/ui/Chip";
 import type { TaskDTO } from "./types";
 import type { DevLoadLite } from "@/server/extras";
@@ -43,13 +45,56 @@ export function TaskForm({ task, lookups, defaultProjectId, defaultStatus, canEd
   const initial = useMemo(() => fromTask(task, defaultProjectId, defaultStatus), [task, defaultProjectId, defaultStatus]);
   const [f, setF] = useState<Form>(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof Form>>({});
   const [saving, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(prev => ({ ...prev, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setF(prev => ({ ...prev, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const v = validateRules<keyof Form>([
+      {
+        field: "title",
+        check: () => (!f.title.trim() ? "Enter the task details." : null),
+      },
+      {
+        field: "status",
+        check: () => (!f.status ? "Select a development status." : null),
+      },
+      {
+        field: "sno",
+        check: () => {
+          if (!task || f.sno === "") return null;
+          const n = Number(f.sno);
+          return !Number.isInteger(n) || n < 1 ? "S.No must be a whole number from 1." : null;
+        },
+      },
+      {
+        field: "estHours",
+        check: () =>
+          f.estHours !== "" && (Number.isNaN(Number(f.estHours)) || Number(f.estHours) < 0)
+            ? "Estimated hours must be 0 or more."
+            : null,
+      },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     const input: TaskInput = {
       ...f,
       id: task?.id,
@@ -60,8 +105,12 @@ export function TaskForm({ task, lookups, defaultProjectId, defaultStatus, canEd
     };
     start(async () => {
       const r = await saveTask(input);
-      if (!r.ok) { setError(r.error); return; }
-      toast(task ? "Saved" : `Task created · S.No ${r.data!.sno}`);
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(task ? "Task saved" : `Task created · S.No ${r.data!.sno}`);
       onClose();
     });
   };
@@ -78,33 +127,43 @@ export function TaskForm({ task, lookups, defaultProjectId, defaultStatus, canEd
     if (!ok) return;
     start(async () => {
       const r = await deleteTask(task.id);
-      if (!r.ok) { setError(r.error); return; }
-      toast("Task deleted");
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success("Task deleted");
       onClose();
     });
   };
 
   const text = (k: keyof Form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, full = false) => {
+    const ferr = fieldErrors[k];
+    const isReq = !!props.required;
     if (props.type === "date") {
       return (
-        <div className={"field" + (full ? " full" : "")}>
-          <label htmlFor={"t_" + k}>{label}</label>
+        <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
+          <label htmlFor={"t_" + k}>{label}{isReq && <RequiredMark />}</label>
           <AntDatePicker id={"t_" + k} value={f[k] as string} onChange={e => set(k, e.target.value as never)} disabled={!canEdit} />
+          <FieldError message={ferr} />
         </div>
       );
     }
     if (props.type === "time") {
       return (
-        <div className={"field" + (full ? " full" : "")}>
-          <label htmlFor={"t_" + k}>{label}</label>
+        <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
+          <label htmlFor={"t_" + k}>{label}{isReq && <RequiredMark />}</label>
           <AntTimePicker id={"t_" + k} value={f[k] as string} onChange={e => set(k, e.target.value as never)} disabled={!canEdit} />
+          <FieldError message={ferr} />
         </div>
       );
     }
+    const { required: _req, ...restProps } = props;
     return (
-      <div className={"field" + (full ? " full" : "")}>
-        <label htmlFor={"t_" + k}>{label}</label>
-        <AntInput id={"t_" + k} value={f[k] as string} onChange={e => set(k, e.target.value as never)} disabled={!canEdit} {...props} />
+      <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
+        <label htmlFor={"t_" + k}>{label}{isReq && <RequiredMark />}</label>
+        <AntInput id={"t_" + k} value={f[k] as string} onChange={e => set(k, e.target.value as never)} disabled={!canEdit} aria-required={isReq} {...restProps} />
+        <FieldError message={ferr} />
       </div>
     );
   };
@@ -145,7 +204,7 @@ export function TaskForm({ task, lookups, defaultProjectId, defaultStatus, canEd
         </>
       )}
     >
-      <form className="form" id="taskform" onSubmit={submit}>
+      <form className="form" id="taskform" noValidate onSubmit={submit}>
         {task
           ? text("sno", "S.No", { type: "number", min: 1 })
           : <div className="field"><label htmlFor="t_sno">S.No</label><AntInput id="t_sno" readOnly placeholder="Auto · next free number in the project" /></div>}
@@ -154,15 +213,21 @@ export function TaskForm({ task, lookups, defaultProjectId, defaultStatus, canEd
         {select("type", "Req. type", pairs(types), "—")}
         {text("title", "Details", { required: true, placeholder: "e.g. PettyCash Payment Report", autoFocus: !task }, true)}
         {select("reqStatus", "Requirement status", pairs(REQ_STATUSES), "—")}
-        <div className="field">
-          <label htmlFor="t_status">Development status</label>
+        <div className={"field" + (fieldErrors.status ? " has-error" : "")}>
+          <label htmlFor="t_status">Development status<RequiredMark /></label>
           <AntSelect
             id="t_status"
             value={f.status}
             disabled={!canEdit}
-            onChange={e => { const s = e.target.value as Form["status"]; setF(p => ({ ...p, status: s, progress: s === "done" ? 100 : p.progress })); }}
+            onChange={e => {
+              const s = e.target.value as Form["status"];
+              setF(p => ({ ...p, status: s, progress: s === "done" ? 100 : p.progress }));
+              if (fieldErrors.status) setFieldErrors(prev => ({ ...prev, status: undefined }));
+              if (error) setError("");
+            }}
             options={TASK_STATUSES.map(s => [s.key, s.label])}
           />
+          <FieldError message={fieldErrors.status} />
         </div>
 
         <div className="field full">

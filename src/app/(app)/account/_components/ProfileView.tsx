@@ -4,6 +4,8 @@ import React, { useState, useTransition } from "react";
 import { changeOwnPassword } from "@/server/accounts";
 import { logout } from "@/server/auth";
 import { toast } from "@/components/ui/Toaster";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { AntPassword } from "@/components/ui/antd";
 import { AlertCircle, CheckCircle2, ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -31,6 +33,7 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"cur" | "next" | "again">>({});
   const [success, setSuccess] = useState("");
   const [busy, startTransition] = useTransition();
 
@@ -39,6 +42,7 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
     setNext("");
     setAgain("");
     setError("");
+    setFieldErrors({});
     setSuccess("");
   };
 
@@ -47,34 +51,46 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
     setError("");
     setSuccess("");
 
-    if (!cur) {
-      setError("Please enter your current password.");
+    const v = validateRules<"cur" | "next" | "again">([
+      { field: "cur", check: () => (!cur ? "Please enter your current password." : null) },
+      {
+        field: "next",
+        check: () => {
+          if (!next) return "Please enter a new password.";
+          if (next.length < 8) return "New password must be at least 8 characters.";
+          return null;
+        },
+      },
+      {
+        field: "again",
+        check: () => {
+          if (!again) return "Please confirm your new password.";
+          if (next !== again) return "The new passwords don't match.";
+          return null;
+        },
+      },
+    ]);
+
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
       return;
     }
-    if (!next) {
-      setError("Please enter a new password.");
-      return;
-    }
-    if (next.length < 8) {
-      setError("New password must be at least 8 characters.");
-      return;
-    }
-    if (next !== again) {
-      setError("The new passwords don't match.");
-      return;
-    }
+    setFieldErrors({});
 
     startTransition(async () => {
       const res = await changeOwnPassword(cur, next);
       if (!res.ok) {
         setError(res.error);
+        toast.error(res.error);
         return;
       }
       setCur("");
       setNext("");
       setAgain("");
       setSuccess("Your password has been successfully updated.");
-      toast("Password changed successfully");
+      toast.success("Password changed successfully");
     });
   };
 
@@ -193,40 +209,44 @@ export function ProfileView({ profile }: { profile: ProfileData }) {
           </div>
 
           <div className="profile-section-body">
-            <form id="profile-password-form" onSubmit={handlePasswordSubmit} className="profile-pw-fields">
-              <div className="profile-field-item">
-                <label htmlFor="pw_cur">Current password</label>
+            <form id="profile-password-form" noValidate onSubmit={handlePasswordSubmit} className="profile-pw-fields">
+              <div className={"profile-field-item field" + (fieldErrors.cur ? " has-error" : "")}>
+                <label htmlFor="pw_cur">Current password<RequiredMark /></label>
                 <AntPassword
                   id="pw_cur"
                   autoComplete="current-password"
+                  aria-required
                   value={cur}
-                  onChange={(e) => setCur(e.target.value)}
+                  onChange={(e) => { setCur(e.target.value); setFieldErrors(p => ({ ...p, cur: undefined })); setError(""); }}
                   placeholder="Enter current password"
                 />
+                <FieldError message={fieldErrors.cur} />
               </div>
 
-              <div className="profile-field-item">
-                <label htmlFor="pw_new">New password</label>
+              <div className={"profile-field-item field" + (fieldErrors.next ? " has-error" : "")}>
+                <label htmlFor="pw_new">New password<RequiredMark /></label>
                 <AntPassword
                   id="pw_new"
                   autoComplete="new-password"
-                  minLength={8}
+                  aria-required
                   value={next}
-                  onChange={(e) => setNext(e.target.value)}
+                  onChange={(e) => { setNext(e.target.value); setFieldErrors(p => ({ ...p, next: undefined })); setError(""); }}
                   placeholder="Minimum 8 characters"
                 />
+                <FieldError message={fieldErrors.next} />
               </div>
 
-              <div className="profile-field-item">
-                <label htmlFor="pw_again">New password again</label>
+              <div className={"profile-field-item field" + (fieldErrors.again ? " has-error" : "")}>
+                <label htmlFor="pw_again">New password again<RequiredMark /></label>
                 <AntPassword
                   id="pw_again"
                   autoComplete="new-password"
-                  minLength={8}
+                  aria-required
                   value={again}
-                  onChange={(e) => setAgain(e.target.value)}
+                  onChange={(e) => { setAgain(e.target.value); setFieldErrors(p => ({ ...p, again: undefined })); setError(""); }}
                   placeholder="Repeat new password"
                 />
+                <FieldError message={fieldErrors.again} />
               </div>
 
               {error && (

@@ -7,6 +7,9 @@ import { fmtDay, today } from "@/lib/dates";
 import { TEMPLATE_DEFAULTS, type TemplateKey } from "@/lib/settings-defaults";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
+import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { useUrlUpdate } from "@/components/ui/useUrl";
 import { useCompose } from "@/components/shared/compose/Compose";
 import { AntInput, AntTextArea, AntSelect, AntDatePicker, AntTimePicker, AntCheckbox } from "@/components/ui/antd";
@@ -1475,9 +1478,20 @@ function ReminderForm({
   };
   const [f, setF] = useState(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof typeof f>>({});
   const [busy, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(x => ({ ...x, [k]: v }));
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
+    setF(x => ({ ...x, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
   const taskOptions =
     reminder?.taskId && !tasks.some(t => t.id === reminder.taskId)
       ? [{ id: reminder.taskId, label: reminder.taskTitle }, ...tasks]
@@ -1488,7 +1502,7 @@ function ReminderForm({
       title={reminder ? "Edit reminder" : "New reminder"}
       dirty={dirty}
       onClose={onClose}
-      footer={
+      footer={({ requestClose }) => (
         <>
           <span>
             {reminder && (
@@ -1496,16 +1510,26 @@ function ReminderForm({
                 className="btn danger"
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  confirm("Delete this reminder?") &&
+                onClick={async () => {
+                  const ok = await confirmAction({
+                    title: "Delete this reminder?",
+                    message: `Are you sure you want to delete "${reminder.title}"? This action cannot be undone.`,
+                    confirmLabel: "Delete",
+                    cancelLabel: "Cancel",
+                    danger: true,
+                  });
+                  if (!ok) return;
                   start(async () => {
                     const r = await deleteReminder(reminder.id);
                     if (r.ok) {
-                      toast("Reminder deleted");
+                      toast.success("Reminder deleted");
                       onClose();
+                    } else {
+                      setError(r.error);
+                      toast.error(r.error);
                     }
-                  })
-                }
+                  });
+                }}
               >
                 Delete
               </button>
@@ -1515,9 +1539,7 @@ function ReminderForm({
             <button
               className="btn"
               type="button"
-              onClick={() => {
-                if (!dirty || confirm("You have unsaved changes. Close without saving?")) onClose();
-              }}
+              onClick={requestClose}
             >
               Cancel
             </button>
@@ -1526,39 +1548,54 @@ function ReminderForm({
             </button>
           </div>
         </>
-      }
+      )}
     >
       <form
         className="form"
         id="remform"
+        noValidate
         onSubmit={e => {
           e.preventDefault();
+          const v = validateRules<keyof typeof f>([
+            { field: "title", check: () => (!f.title.trim() ? "Write what the reminder is for." : null) },
+            { field: "date", check: () => (!f.date.trim() ? "Pick a reminder date." : null) },
+          ]);
+          if (!v.ok) {
+            setFieldErrors(v.errors);
+            setError("");
+            toast.error(v.firstError);
+            return;
+          }
+          setFieldErrors({});
           start(async () => {
             setError("");
             const r = await saveReminder({ ...f, id: reminder?.id, repeat: f.repeat as "none" });
             if (!r.ok) {
               setError(r.error);
+              toast.error(r.error);
               return;
             }
-            toast("Reminder saved");
+            toast.success("Reminder saved");
             onClose();
           });
         }}
       >
-        <div className="field full">
-          <label htmlFor="rm_t">Reminder</label>
+        <div className={"field full" + (fieldErrors.title ? " has-error" : "")}>
+          <label htmlFor="rm_t">Reminder<RequiredMark /></label>
           <AntInput
             id="rm_t"
-            required
+            aria-required
             value={f.title}
             placeholder="e.g. Follow up Pipeline Report with MPD"
             onChange={e => set("title", e.target.value)}
             autoFocus={!reminder}
           />
+          <FieldError message={fieldErrors.title} />
         </div>
-        <div className="field">
-          <label htmlFor="rm_d">Date</label>
+        <div className={"field" + (fieldErrors.date ? " has-error" : "")}>
+          <label htmlFor="rm_d">Date<RequiredMark /></label>
           <AntDatePicker id="rm_d" value={f.date} onChange={e => set("date", e.target.value)} />
+          <FieldError message={fieldErrors.date} />
         </div>
         <div className="field">
           <label htmlFor="rm_tm">Time</label>

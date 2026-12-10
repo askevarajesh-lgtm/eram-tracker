@@ -575,7 +575,7 @@ function DayNote({ projectId, date, note, canEdit }: { projectId: string; date: 
       <div className="field"><label htmlFor="dn_next">Plan for next working day</label><AntTextArea id="dn_next" rows={2} value={f.next} disabled={!canEdit} onChange={e => setF({ ...f, next: e.target.value })} /></div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
         <span className="muted" style={{ fontSize: 12 }}>{note.updatedAt ? `Saved ${new Date(note.updatedAt).toLocaleString()}` : "Not saved yet for this day"}{dirty && " · unsaved changes"}</span>
-        {canEdit && <button className="btn primary" type="button" disabled={busy || !dirty} onClick={() => start(async () => { const r = await saveDailyNote(projectId, date, f); toast(r.ok ? "Status update saved" : r.error); })}>Save update</button>}
+        {canEdit && <button className="btn primary" type="button" disabled={busy || !dirty} onClick={() => start(async () => { const r = await saveDailyNote(projectId, date, f); if (r.ok) toast.success("Status update saved"); else toast.error(r.error); })}>Save update</button>}
       </div>
     </div>
   );
@@ -796,7 +796,7 @@ function RolloutPanel({ companyId, projectId, data, onClose }: { companyId: stri
           <span />
           <div>
             <button className="btn" type="button" onClick={requestClose}>Cancel</button>
-            <button className="btn primary" type="button" disabled={busy} onClick={() => start(async () => { setError(""); const res = await saveRollout({ ...f, companyId, projectId, status: f.status as "none" }); if (!res.ok) { setError(res.error); return; } toast("Saved"); onClose(); })}>Save</button>
+            <button className="btn primary" type="button" disabled={busy} onClick={() => start(async () => { setError(""); const res = await saveRollout({ ...f, companyId, projectId, status: f.status as "none" }); if (!res.ok) { setError(res.error); toast.error(res.error); return; } toast.success("Saved"); onClose(); })}>Save</button>
           </div>
         </>
       )}>

@@ -17,6 +17,7 @@ import {
   FileText,
 } from "lucide-react";
 import { formatTimeRange, getAttendees } from "./calendar-helpers";
+import { confirmAction } from "@/components/ui/ConfirmCloseModal";
 import type { CalEvent, Dev, Rec, MeetingDTO } from "./CalendarTypes";
 
 type Props = {
@@ -299,8 +300,15 @@ export function EventQuickPopover({
               type="button"
               className="btn danger"
               style={{ padding: "6px 12px", fontSize: 12 }}
-              onClick={() => {
-                if (confirm("Delete this meeting?")) {
+              onClick={async () => {
+                const ok = await confirmAction({
+                  title: "Delete this meeting?",
+                  message: `Are you sure you want to delete "${meeting.title}"? This action cannot be undone.`,
+                  confirmLabel: "Delete",
+                  cancelLabel: "Cancel",
+                  danger: true,
+                });
+                if (ok) {
                   onDeleteMeeting(meeting.id);
                   onClose();
                 }

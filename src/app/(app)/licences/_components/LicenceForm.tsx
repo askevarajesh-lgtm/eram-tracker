@@ -6,6 +6,8 @@ import { deleteLicence, saveLicence } from "@/server/licences";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { AntInput, AntTextArea, AntSelect, AntDatePicker, AntTimePicker } from "@/components/ui/antd";
 
 type Props = {
@@ -35,19 +37,59 @@ export function LicenceForm({ pool, companies, projects, softwareList, defaultSo
   }), [pool, defaultSoftware, projects]);
   const [f, setF] = useState(initial);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof Form>>({});
   const [busy, start] = useTransition();
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(p => ({ ...p, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setF(p => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
   const swOptions = [...new Set([...projects.map(p => p.name), ...softwareList, "Microsoft 365", "Crystal Reports", "SQL Server", f.software].filter(Boolean))];
   const typeOptions = [...new Set([...LIC_TYPES, f.type].filter(Boolean))];
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    const v = validateRules<keyof Form>([
+      { field: "software", check: () => (!f.software.trim() ? "Enter the software." : null) },
+      { field: "type", check: () => (!f.type.trim() ? "Enter the licence type." : null) },
+      {
+        field: "quantity",
+        check: () =>
+          f.quantity !== "" && (Number.isNaN(Number(f.quantity)) || Number(f.quantity) < 0 || !Number.isInteger(Number(f.quantity)))
+            ? "Quantity must be a whole number of 0 or more."
+            : null,
+      },
+      {
+        field: "cost",
+        check: () =>
+          f.cost !== "" && (Number.isNaN(Number(f.cost)) || Number(f.cost) < 0)
+            ? "Annual cost must be 0 or more."
+            : null,
+      },
+    ]);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
     start(async () => {
       setError("");
       const r = await saveLicence({ ...f, id: pool?.id, quantity: Number(f.quantity) || 0, cost: f.cost === "" ? "" : Number(f.cost) });
-      if (!r.ok) { setError(r.error); return; }
-      toast("Saved");
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(pool ? "Licence saved" : "Licence added");
       onClose();
     });
   };
@@ -66,33 +108,41 @@ export function LicenceForm({ pool, companies, projects, softwareList, defaultSo
     if (!ok) return;
     start(async () => {
       const r = await deleteLicence(pool.id);
-      if (!r.ok) { setError(r.error); return; }
-      toast(`Licence deleted${r.data!.released ? ` and released from ${r.data!.released} people` : ""}`);
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(`Licence deleted${r.data!.released ? ` and released from ${r.data!.released} people` : ""}`);
       onClose();
     });
   };
 
   const input = (k: keyof Form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, full = false) => {
+    const ferr = fieldErrors[k];
     if (props.type === "date") {
       return (
-        <div className={"field" + (full ? " full" : "")}>
+        <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
           <label htmlFor={"l_" + k}>{label}</label>
           <AntDatePicker id={"l_" + k} value={f[k]} onChange={e => set(k, e.target.value as never)} />
+          <FieldError message={ferr} />
         </div>
       );
     }
     if (props.type === "time") {
       return (
-        <div className={"field" + (full ? " full" : "")}>
+        <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
           <label htmlFor={"l_" + k}>{label}</label>
           <AntTimePicker id={"l_" + k} value={f[k]} onChange={e => set(k, e.target.value as never)} />
+          <FieldError message={ferr} />
         </div>
       );
     }
     return (
-      <div className={"field" + (full ? " full" : "")}>
+      <div className={"field" + (full ? " full" : "") + (ferr ? " has-error" : "")}>
         <label htmlFor={"l_" + k}>{label}</label>
         <AntInput id={"l_" + k} value={f[k]} onChange={e => set(k, e.target.value as never)} {...props} />
+        <FieldError message={ferr} />
       </div>
     );
   };
@@ -112,9 +162,9 @@ export function LicenceForm({ pool, companies, projects, softwareList, defaultSo
         </>
       )}
     >
-      <form className="form" id="licform" onSubmit={save}>
-        <div className="field">
-          <label htmlFor="l_software">Software</label>
+      <form className="form" id="licform" noValidate onSubmit={save}>
+        <div className={"field" + (fieldErrors.software ? " has-error" : "")}>
+          <label htmlFor="l_software">Software<RequiredMark /></label>
           <AntSelect
             id="l_software"
             value={f.software}
@@ -125,11 +175,14 @@ export function LicenceForm({ pool, companies, projects, softwareList, defaultSo
               const v = e.target.value;
               const m = projects.find(p => norm(p.name) === norm(v));
               setF(p => ({ ...p, software: v, projectId: p.projectId || m?.id || "" }));
+              if (fieldErrors.software) setFieldErrors(prev => { const next = { ...prev }; delete next.software; return next; });
+              if (error) setError("");
             }}
           />
+          <FieldError message={fieldErrors.software} />
         </div>
-        <div className="field">
-          <label htmlFor="l_type">Licence type</label>
+        <div className={"field" + (fieldErrors.type ? " has-error" : "")}>
+          <label htmlFor="l_type">Licence type<RequiredMark /></label>
           <AntSelect
             id="l_type"
             value={f.type}
@@ -138,6 +191,7 @@ export function LicenceForm({ pool, companies, projects, softwareList, defaultSo
             allowCreate
             onChange={e => set("type", e.target.value)}
           />
+          <FieldError message={fieldErrors.type} />
         </div>
         {input("quantity", "Quantity purchased", { type: "number", min: 0 })}
         <div className="field">

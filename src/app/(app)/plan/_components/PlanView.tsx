@@ -57,7 +57,7 @@ export function PlanView({ tab, data, projects, companies, canManage, canEdit, o
       const fields: FieldDef<Record<string, string>>[] = [
         { key: "title", label: "Milestone", required: true, full: true, placeholder: "e.g. Phase 1 go-live" },
         { key: "projectId", label: "Project", type: "select", options: projOpts },
-        { key: "target", label: "Target date", type: "date" },
+        { key: "target", label: "Target date", type: "date", required: true, requiredMessage: "Pick a target date." },
         { key: "status", label: "Status", type: "select", options: ["Planned", "On track", "At risk", "Done"].map(s => [s, s]) },
         { key: "doneOn", label: "Done on", type: "date" },
         { key: "owner", label: "Owner" },

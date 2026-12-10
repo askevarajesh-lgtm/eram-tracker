@@ -8,6 +8,8 @@ import { Empty, ValueChip } from "@/components/ui/bits";
 import { Chip } from "@/components/ui/Chip";
 import { Panel } from "@/components/ui/Panel";
 import { toast } from "@/components/ui/Toaster";
+import { FieldError, RequiredMark } from "@/components/ui/FieldLabel";
+import { validateRules, type FieldErrors } from "@/lib/form-validation";
 import { useCompose } from "@/components/shared/compose/Compose";
 import { AntInput, AntTextArea, AntSelect, AntDatePicker, AntCheckbox, AntTable, type ColumnsType } from "@/components/ui/antd";
 
@@ -219,15 +221,47 @@ export function UatView({ rows, total, signoffs, teams, canManage, people }: Pro
 function SignoffPanel({ ids, titles, reject, teams, onClose }: { ids: string[]; titles: string[]; reject: boolean; teams: string[]; onClose: (done: boolean) => void }) {
   const [f, setF] = useState({ by: "", team: "", date: today(), how: "Email confirmation", note: "" });
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<keyof typeof f>>({});
   const [busy, start] = useTransition();
-  const set = (k: keyof typeof f, v: string) => setF(p => ({ ...p, [k]: v }));
-  const go = () => start(async () => {
-    setError("");
-    const r = reject ? await sendBack(ids, f.by, f.note) : await recordSignoff(ids, f);
-    if (!r.ok) { setError(r.error); return; }
-    toast(reject ? "Sent back to developers" : "Sign-off recorded");
-    onClose(true);
-  });
+  const set = (k: keyof typeof f, v: string) => {
+    setF(p => ({ ...p, [k]: v }));
+    if (fieldErrors[k]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+    }
+    if (error) setError("");
+  };
+  const go = () => {
+    const v = validateRules<keyof typeof f>(
+      reject
+        ? [
+            { field: "note", check: () => (!f.note.trim() ? "Describe what needs to change." : null) },
+            { field: "by", check: () => (!f.by.trim() ? "Who raised it?" : null) },
+          ]
+        : [{ field: "by", check: () => (!f.by.trim() ? "Who signed it off?" : null) }]
+    );
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      setError("");
+      toast.error(v.firstError);
+      return;
+    }
+    setFieldErrors({});
+    start(async () => {
+      setError("");
+      const r = reject ? await sendBack(ids, f.by, f.note) : await recordSignoff(ids, f);
+      if (!r.ok) {
+        setError(r.error);
+        toast.error(r.error);
+        return;
+      }
+      toast.success(reject ? "Sent back to developers" : "Sign-off recorded");
+      onClose(true);
+    });
+  };
   return (
     <Panel title={reject ? "Send back for changes" : "Record business-user sign-off"} onClose={() => onClose(false)} dirty={!!(f.by || f.note)}
       subtitle={`${ids.length} item${ids.length === 1 ? "" : "s"}: ${titles.slice(0, 4).join("; ")}${titles.length > 4 ? "…" : ""}`}
@@ -235,15 +269,27 @@ function SignoffPanel({ ids, titles, reject, teams, onClose }: { ids: string[]; 
         <button className="btn" type="button" onClick={() => onClose(false)}>Cancel</button>
         <button className="btn primary" type="button" disabled={busy} onClick={go}>{reject ? "Send back" : "Record sign-off"}</button>
       </div></>}>
-      <form className="form" onSubmit={e => e.preventDefault()}>
+      <form className="form" noValidate onSubmit={e => e.preventDefault()}>
         {reject ? (
           <>
-            <div className="field full"><label htmlFor="so_n">What needs to change</label><AntTextArea id="so_n" rows={3} value={f.note} onChange={e => set("note", e.target.value)} autoFocus /></div>
-            <div className="field"><label htmlFor="so_by">Raised by</label><AntInput id="so_by" value={f.by} onChange={e => set("by", e.target.value)} /></div>
+            <div className={"field full" + (fieldErrors.note ? " has-error" : "")}>
+              <label htmlFor="so_n">What needs to change<RequiredMark /></label>
+              <AntTextArea id="so_n" rows={3} value={f.note} onChange={e => set("note", e.target.value)} autoFocus />
+              <FieldError message={fieldErrors.note} />
+            </div>
+            <div className={"field" + (fieldErrors.by ? " has-error" : "")}>
+              <label htmlFor="so_by">Raised by<RequiredMark /></label>
+              <AntInput id="so_by" value={f.by} onChange={e => set("by", e.target.value)} />
+              <FieldError message={fieldErrors.by} />
+            </div>
           </>
         ) : (
           <>
-            <div className="field"><label htmlFor="so_by">Signed off by</label><AntInput id="so_by" value={f.by} placeholder="Business user's name" onChange={e => set("by", e.target.value)} autoFocus /></div>
+            <div className={"field" + (fieldErrors.by ? " has-error" : "")}>
+              <label htmlFor="so_by">Signed off by<RequiredMark /></label>
+              <AntInput id="so_by" value={f.by} placeholder="Business user's name" onChange={e => set("by", e.target.value)} autoFocus />
+              <FieldError message={fieldErrors.by} />
+            </div>
             <div className="field">
               <label htmlFor="so_tm">Team / department</label>
               <AntSelect

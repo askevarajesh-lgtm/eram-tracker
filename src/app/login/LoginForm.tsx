@@ -1,8 +1,11 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { MailOutlined, LockOutlined } from "@ant-design/icons";
 import { LockKeyhole } from "lucide-react";
 import { AntInput, AntPassword } from "@/components/ui/antd";
+import { toast } from "@/components/ui/Toaster";
+import { RequiredMark } from "@/components/ui/FieldLabel";
+import { isValidEmail } from "@/lib/form-validation";
 import { login, signup } from "@/server/auth";
 import s from "./login.module.css";
 
@@ -13,11 +16,56 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
   const [loginState, loginAction, loginPending] = useActionState(login, undefined);
   const [signupState, signupAction, signupPending] = useActionState(signup, undefined);
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [clientError, setClientError] = useState("");
   const su = mode === "signup";
-  const error = su ? signupState?.error : loginState?.error;
+  const serverError = su ? signupState?.error : loginState?.error;
+  const error = clientError || serverError;
   const pending = su ? signupPending : loginPending;
+
+  useEffect(() => {
+    if (serverError) toast.error(serverError);
+  }, [serverError]);
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    setClientError("");
+    if (su && !firstName.trim()) {
+      e.preventDefault();
+      const msg = "Enter your first name.";
+      setClientError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!email.trim()) {
+      e.preventDefault();
+      const msg = "Enter your email address.";
+      setClientError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!isValidEmail(email)) {
+      e.preventDefault();
+      const msg = "Enter a valid email address.";
+      setClientError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!password) {
+      e.preventDefault();
+      const msg = "Enter your password.";
+      setClientError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (su && password.length < 8) {
+      e.preventDefault();
+      const msg = "Use a password of at least 8 characters.";
+      setClientError(msg);
+      toast.error(msg);
+    }
+  };
 
   const title = !policy.hasAccounts
     ? "Set up Eram Tracker✦!"
@@ -45,7 +93,7 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
         </div>
       </div>
 
-      <form className={s.card} action={su ? signupAction : loginAction} key={mode}>
+      <form className={s.card} action={su ? signupAction : loginAction} key={mode} noValidate onSubmit={handleSubmit}>
         <div className={s.cardHeader}>
           <h1 className={s.title}>{title}</h1>
           <p className={s.sub}>{sub}</p>
@@ -56,15 +104,15 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
         {su && (
           <div className={s.nameRow}>
             <div className={s.fieldCol}>
-              <label htmlFor="firstName" className={s.label}>First name</label>
+              <label htmlFor="firstName" className={s.label}>First name<RequiredMark /></label>
               <AntInput
                 id="firstName"
                 placeholder="Emily"
                 autoComplete="given-name"
-                required
+                aria-required
                 autoFocus
                 value={firstName}
-                onChange={e => setFirstName(e.target.value)}
+                onChange={e => { setFirstName(e.target.value); if (clientError) setClientError(""); }}
               />
             </div>
             <div className={s.fieldCol}>
@@ -82,7 +130,7 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
         )}
 
         <div className={s.field}>
-          <label htmlFor="email" className={s.label}>Email</label>
+          <label htmlFor="email" className={s.label}>Email<RequiredMark /></label>
           <AntInput
             id="email"
             name="email"
@@ -90,23 +138,24 @@ export function LoginForm({ policy, next, appName = "Eram Tracker" }: { policy: 
             prefix={<MailOutlined className={s.inputIcon} />}
             placeholder="emily@gmail.com"
             autoComplete="username"
-            required
+            aria-required
             autoFocus={!su}
             value={email}
-            onChange={e => setEmail(e.target.value)}
+            onChange={e => { setEmail(e.target.value); if (clientError) setClientError(""); }}
           />
         </div>
 
         <div className={s.field}>
-          <label htmlFor="password" className={s.label}>Password</label>
+          <label htmlFor="password" className={s.label}>Password<RequiredMark /></label>
           <AntPassword
             id="password"
             name="password"
             prefix={<LockOutlined className={s.inputIcon} />}
             placeholder="••••••••••"
             autoComplete={su ? "new-password" : "current-password"}
-            required
-            minLength={su ? 8 : undefined}
+            aria-required
+            value={password}
+            onChange={e => { setPassword(e.target.value); if (clientError) setClientError(""); }}
           />
         </div>
 
