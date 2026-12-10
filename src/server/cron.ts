@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import cron, { type ScheduledTask } from "node-cron";
 import { db } from "@/lib/db";
 import { dayStr, toDay, today, fmtDay } from "@/lib/dates";
@@ -38,7 +41,12 @@ export async function processDueReminders() {
       ],
     },
     include: {
-      developers: { select: { developerId: true } },
+      developers: {
+        select: {
+          developerId: true,
+          developer: { select: { name: true } },
+        },
+      },
       createdBy: { select: { id: true, name: true } },
       task: { select: { id: true, title: true, sno: true } },
     },
@@ -106,6 +114,19 @@ export async function processDueReminders() {
         notified: true,
         notifiedAt: new Date(),
       },
+    });
+
+    const sourceLabel = (r.sourceType || "manual").replace(/^./, (c) => c.toUpperCase());
+    const assignedNames =
+      r.developers.length > 0
+        ? r.developers.map((d) => d.developer.name).join(", ")
+        : r.createdBy?.name || "Admins & Managers";
+
+    logCron("info", `Reminder — ${r.title}`, {
+      Type: `${sourceLabel} Reminder`,
+      Due: `${dayStr(r.date)} ${r.time || "all-day"}`.trim(),
+      Assigned: assignedNames,
+      Note: r.note ? r.note.slice(0, 120) : undefined,
     });
 
     notifiedCount++;
@@ -226,6 +247,15 @@ export async function checkTaskDeadlines() {
     }
   }
 
+  if (upcomingTasks.length > 0 || overdueTasks.length > 0) {
+    logCron("info", "Scheduled Task — Task Deadlines", {
+      Type: "Task Deadlines",
+      DueSoonOrToday: upcomingTasks.length,
+      Overdue: overdueTasks.length,
+      RemindersUpserted: createdCount,
+    });
+  }
+
   return { upcoming: upcomingTasks.length, overdue: overdueTasks.length, created: createdCount };
 }
 
@@ -287,6 +317,13 @@ export async function checkMeetingAlerts() {
           entityId: m.id,
         });
       }
+
+      logCron("info", `Scheduled Task — ${m.title}`, {
+        Type: "Meeting Alert",
+        Time: m.startTime || "09:00",
+        Project: m.project?.name ?? undefined,
+        Recipients: m.developers.length > 0 ? `${m.developers.length} developer(s)` : m.createdBy?.name || "Creator",
+      });
 
       alertedCount++;
     }
@@ -454,6 +491,15 @@ export async function checkMilestonesAndRollouts() {
     processedCount++;
   }
 
+  if (processedCount > 0) {
+    logCron("info", "Scheduled Task — Milestones & Rollouts", {
+      Type: "Milestones & Rollouts",
+      Milestones: milestones.length,
+      Rollouts: rollouts.length,
+      Processed: processedCount,
+    });
+  }
+
   return { milestones: milestones.length, rollouts: rollouts.length, processed: processedCount };
 }
 
@@ -530,6 +576,14 @@ export async function checkLicenceRenewals() {
     processedCount++;
   }
 
+  if (processedCount > 0) {
+    logCron("info", "Scheduled Task — Licence Renewals", {
+      Type: "Licence Renewals",
+      ExpiringLicences: licences.length,
+      Processed: processedCount,
+    });
+  }
+
   return { licences: licences.length, processed: processedCount };
 }
 
@@ -584,6 +638,13 @@ export async function checkStandupCompliance() {
       entityId: `standup-summary-${curDay}`,
     });
   }
+
+  logCron("info", "Scheduled Task — Daily Standup Compliance", {
+    Type: "Daily Standup",
+    TotalDevelopers: developers.length,
+    MissingCount: missing.length,
+    Missing: missing.length > 0 ? missing.map((d) => d.name).join(", ") : "None",
+  });
 
   return { totalDevelopers: developers.length, missing: missing.length };
 }
@@ -644,6 +705,13 @@ export async function checkUrgentIssuesAndApprovals() {
         });
       }
 
+      logCron("info", `Scheduled Task — ${iss.title}`, {
+        Type: "Urgent SLA",
+        Priority: iss.priority,
+        Status: isBreached ? "SLA Breached" : "SLA Warning",
+        Project: iss.project?.name ?? undefined,
+      });
+
       slaAlerts++;
     }
   }
@@ -674,16 +742,43 @@ export async function checkUrgentIssuesAndApprovals() {
 // --------------------------------------------------------------------------------
 // Structured Server Logging & Cross-Process DB Lock
 // --------------------------------------------------------------------------------
+function formatLogLines(data: Record<string, unknown>, indent = "  "): string[] {
+  const entries = Object.entries(data).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return [];
+  const maxKeyLen = Math.max(...entries.map(([k]) => k.length));
+  const lines: string[] = [];
+
+  for (const [key, value] of entries) {
+    const label = key.padEnd(maxKeyLen, " ");
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      lines.push(`${indent}${label} :`);
+      lines.push(...formatLogLines(value as Record<string, unknown>, indent + "  "));
+    } else if (Array.isArray(value)) {
+      lines.push(`${indent}${label} : ${value.length > 0 ? value.join(", ") : "(none)"}`);
+    } else {
+      lines.push(`${indent}${label} : ${String(value)}`);
+    }
+  }
+  return lines;
+}
+
+const CRON_LOG_SEPARATOR = "------------------------------------------------------------";
+
 export function logCron(
   level: "info" | "warn" | "error",
-  event: string,
-  data?: Record<string, unknown>
+  title: string,
+  data?: Record<string, unknown>,
+  addSeparator = false
 ) {
-  const payload = data ? ` ${JSON.stringify(data)}` : "";
-  const line = `[${new Date().toISOString()}] [CRON] [${level.toUpperCase()}] ${event}${payload}`;
-  if (level === "error") console.error(line);
-  else if (level === "warn") console.warn(line);
-  else console.log(line);
+  const prefix = level === "info" ? "[CRON]" : `[CRON] [${level.toUpperCase()}]`;
+  const header = `[${new Date().toISOString()}] ${prefix} ${title}`;
+  const details = data ? formatLogLines(data) : [];
+  const parts = details.length > 0 ? [header, ...details] : [header];
+  if (addSeparator) parts.push(CRON_LOG_SEPARATOR);
+  const message = parts.join("\n");
+  if (level === "error") console.error(message);
+  else if (level === "warn") console.warn(message);
+  else console.log(message);
 }
 
 const CRON_LOCK_TTL_MINUTES = 15;
@@ -727,7 +822,9 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
   const ownerId = crypto.randomUUID();
   const acquired = await acquireCronLock(job, ownerId);
   if (!acquired) {
-    logCron("warn", "job.skipped", { job, reason: "Lock held by another process" });
+    logCron("warn", `Cron Job Skipped — "${job}"`, {
+      Reason: "Lock held by another process",
+    });
     return { ok: false, job, skipped: true, reason: "Cron job already in progress" };
   }
 
@@ -736,7 +833,10 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
   let totalProcessed = 0;
 
   if (job !== "minute") {
-    logCron("info", "job.started", { job, ownerId });
+    logCron("info", `Cron Job Started — "${job}"`, {
+      Job: job,
+      OwnerID: ownerId,
+    });
   }
 
   try {
@@ -783,7 +883,25 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
         },
       });
 
-      logCron("info", "job.finished", { job, status: "success", durationMs, processed: totalProcessed });
+      const breakdown: string[] = [];
+      if ((results.reminders?.notified ?? 0) > 0) breakdown.push(`${results.reminders.notified} Reminder(s)`);
+      if ((results.meetings?.alerted ?? 0) > 0) breakdown.push(`${results.meetings.alerted} Meeting Alert(s)`);
+      if ((results.urgentSLA?.slaAlerts ?? 0) > 0) breakdown.push(`${results.urgentSLA.slaAlerts} SLA Alert(s)`);
+      if ((results.tasks?.created ?? 0) > 0) breakdown.push(`${results.tasks.created} Task Deadline(s)`);
+      if ((results.milestones?.processed ?? 0) > 0) breakdown.push(`${results.milestones.processed} Milestone/Rollout(s)`);
+      if ((results.licences?.processed ?? 0) > 0) breakdown.push(`${results.licences.processed} Licence Renewal(s)`);
+      if ((results.standups?.missing ?? 0) > 0) breakdown.push(`${results.standups.missing} Standup Reminder(s)`);
+
+      logCron(
+        "info",
+        `Job Completed — ${job}`,
+        {
+          Status: `success (${durationMs}ms)`,
+          Processed: totalProcessed,
+          Breakdown: breakdown.length > 0 ? breakdown.join(", ") : "No items",
+        },
+        true
+      );
     }
 
     return { ok: true, job, totalProcessed, durationMs, results };
@@ -792,7 +910,16 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
     const durationMs = finishedAt.getTime() - startedAt.getTime();
     const errMsg = err?.message || String(err);
 
-    logCron("error", "job.failed", { job, durationMs, processed: totalProcessed, error: errMsg });
+    logCron(
+      "error",
+      `Job Failed — ${job}`,
+      {
+        Status: `failed (${durationMs}ms)`,
+        Processed: totalProcessed,
+        Error: errMsg,
+      },
+      true
+    );
 
     try {
       await db.cronJobLog.create({
@@ -807,7 +934,7 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
         },
       });
     } catch (logErr) {
-      logCron("error", "job.log_write_failed", { job, error: String(logErr) });
+      logCron("error", `Cron DB Log Write Failed — "${job}"`, { Error: String(logErr) });
     }
 
     try {
@@ -821,7 +948,7 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
         entityId: `${job}-${startedAt.toISOString().slice(0, 10)}`,
       });
     } catch (notifyErr) {
-      logCron("error", "job.failure_notify_failed", { job, error: String(notifyErr) });
+      logCron("error", `Cron Failure Notification Failed — "${job}"`, { Error: String(notifyErr) });
     }
 
     return { ok: false, job, durationMs, error: errMsg, results };
@@ -829,7 +956,7 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
     try {
       await releaseCronLock(job, ownerId);
     } catch (unlockErr) {
-      logCron("error", "job.unlock_failed", { job, ownerId, error: String(unlockErr) });
+      logCron("error", `Cron Lock Release Failed — "${job}"`, { OwnerID: ownerId, Error: String(unlockErr) });
     }
   }
 }
@@ -852,7 +979,7 @@ function scheduleJob(name: string, expression: string, job: ScheduledJob) {
       try {
         await runCron(job);
       } catch (err: any) {
-        logCron("error", "scheduler.unhandled_error", { job: name, error: err?.message || String(err) });
+        logCron("error", `Scheduler Unhandled Error — "${name}"`, { Error: err?.message || String(err) });
       }
     },
     { name, noOverlap: true }
@@ -866,22 +993,20 @@ export function startCronScheduler() {
   if (globalForCronScheduler.__eramCronInitialized) return;
   globalForCronScheduler.__eramCronInitialized = true;
 
-  logCron("info", "scheduler.initialized", {
-    schedules: {
-      minute: "* * * * *",
-      morning: "30 8 * * *",
-      evening: "0 17 * * *",
-      monthly: "30 8 1 * *",
-    },
+  logCron("info", "Cron Scheduler Initialized", {
+    Minute: "* * * * *",
+    Morning: "30 8 * * *",
+    Evening: "0 17 * * *",
+    Monthly: "30 8 1 * *",
   });
 
   // Run initial scan on startup (after 5 seconds delay so server finishes booting)
   globalForCronScheduler.__eramCronStartupTimer = setTimeout(async () => {
     try {
-      logCron("info", "scheduler.startup_check");
+      logCron("info", "Startup Check Running");
       await runCron("minute");
     } catch (e: any) {
-      logCron("error", "scheduler.startup_check_failed", { error: e?.message || String(e) });
+      logCron("error", "Startup Check Failed", { Error: e?.message || String(e) });
     }
   }, 5000);
 
@@ -907,5 +1032,74 @@ export function stopCronScheduler() {
   }
   globalForCronScheduler.__eramCronTasks = [];
   globalForCronScheduler.__eramCronInitialized = false;
-  logCron("info", "scheduler.stopped");
+  logCron("info", "Cron Scheduler Stopped");
+}
+
+// --------------------------------------------------------------------------------
+// Standalone Worker Entrypoint (when executed directly via `tsx src/server/cron.ts`)
+// --------------------------------------------------------------------------------
+const isDirectExecution =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  const envPath = path.join(process.cwd(), ".env");
+  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
+    process.loadEnvFile(envPath);
+  }
+
+  if (!process.env.DATABASE_URL) {
+    logCron("error", "Cron Worker Startup Failed", { Error: "DATABASE_URL is not set" });
+    process.exit(1);
+  }
+
+  const VALID_JOBS = ["minute", "morning", "evening", "monthly", "all"] as const;
+  type CronJob = (typeof VALID_JOBS)[number];
+
+  const runArgIndex = process.argv.indexOf("--run");
+  if (runArgIndex !== -1) {
+    const requested = (process.argv[runArgIndex + 1] ?? "minute") as CronJob;
+    const targetJob: CronJob = VALID_JOBS.includes(requested) ? requested : "minute";
+
+    logCron("info", `One-Shot Cron Run Started — "${targetJob}"`, { Job: targetJob, PID: process.pid });
+    runCron(targetJob)
+      .then(async (res) => {
+        logCron("info", `One-Shot Cron Run Finished — "${targetJob}"`, {
+          Job: targetJob,
+          OK: res.ok,
+          Skipped: Boolean((res as any).skipped),
+        });
+        await db.$disconnect();
+        process.exit(res.ok || (res as any).skipped ? 0 : 1);
+      })
+      .catch(async (err) => {
+        logCron("error", `One-Shot Cron Run Failed — "${targetJob}"`, {
+          Job: targetJob,
+          Error: err?.message || String(err),
+        });
+        await db.$disconnect();
+        process.exit(1);
+      });
+  } else {
+    logCron("info", "Cron Worker Started", { PID: process.pid, Node: process.version });
+    startCronScheduler();
+
+    let shuttingDown = false;
+    const shutdown = async (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      logCron("info", "Cron Worker Shutting Down", { Signal: signal });
+      stopCronScheduler();
+      try {
+        await db.$disconnect();
+      } finally {
+        process.exit(0);
+      }
+    };
+
+    process.on("SIGINT", () => void shutdown("SIGINT"));
+    process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  }
 }

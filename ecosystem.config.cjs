@@ -33,7 +33,7 @@ module.exports = {
     {
       name: "eram-cron",
       script: "node_modules/tsx/dist/cli.mjs",
-      args: "--conditions=react-server scripts/cron-worker.ts",
+      args: "--conditions=react-server src/server/cron.ts",
       cwd: __dirname,
       instances: 1,
       exec_mode: "fork",

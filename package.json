@@ -17,8 +17,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "migrate:legacy": "tsx scripts/migrate-legacy.ts",
     "set-password": "tsx scripts/set-password.ts",
-    "cron:worker": "tsx --conditions=react-server scripts/cron-worker.ts",
-    "cron:run": "tsx --conditions=react-server scripts/cron-worker.ts --run",
+    "cron:worker": "tsx --conditions=react-server src/server/cron.ts",
+    "cron:run": "tsx --conditions=react-server src/server/cron.ts --run",
     "vercel-build": "prisma generate && prisma migrate deploy && next build"
   },
   "engines": {
