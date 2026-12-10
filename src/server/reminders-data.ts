@@ -1,4 +1,3 @@
-import "server-only";
 import { db } from "@/lib/db";
 import { getNotifySettings } from "@/lib/settings";
 import { dayStr, today } from "@/lib/dates";

@@ -1,4 +1,3 @@
-import "server-only";
 import { db } from "./db";
 
 // ALLOWED_EMAIL_DOMAIN may list several domains: "eramengineering.com, eramhcm.com"

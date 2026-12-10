@@ -1,4 +1,3 @@
-import "server-only";
 // Builds the Excel workbook (same sheets and column order as the old app, which follow the SAP
 // "Over All Status Report"), or the blank upload template.
 import * as XLSX from "xlsx";

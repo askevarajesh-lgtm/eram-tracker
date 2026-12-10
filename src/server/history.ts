@@ -1,4 +1,3 @@
-import "server-only";
 import type { Prisma, TaskStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { dayStr } from "@/lib/dates";
