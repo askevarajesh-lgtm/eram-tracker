@@ -1,4 +1,5 @@
-import cron from "node-cron";
+import crypto from "node:crypto";
+import cron, { type ScheduledTask } from "node-cron";
 import { db } from "@/lib/db";
 import { dayStr, toDay, today, fmtDay } from "@/lib/dates";
 import { addDays } from "@/lib/work";
@@ -671,34 +672,89 @@ export async function checkUrgentIssuesAndApprovals() {
 }
 
 // --------------------------------------------------------------------------------
+// Structured Server Logging & Cross-Process DB Lock
+// --------------------------------------------------------------------------------
+export function logCron(
+  level: "info" | "warn" | "error",
+  event: string,
+  data?: Record<string, unknown>
+) {
+  const payload = data ? ` ${JSON.stringify(data)}` : "";
+  const line = `[${new Date().toISOString()}] [CRON] [${level.toUpperCase()}] ${event}${payload}`;
+  if (level === "error") console.error(line);
+  else if (level === "warn") console.warn(line);
+  else console.log(line);
+}
+
+const CRON_LOCK_TTL_MINUTES = 15;
+const CRON_LOG_RETENTION_DAYS = 30;
+
+async function acquireCronLock(job: string, ownerId: string): Promise<boolean> {
+  const lockKey = `cron_lock_${job}`;
+  const rows = await db.$queryRaw<Array<{ key: string }>>`
+    INSERT INTO "Setting" ("key", "value", "updatedAt")
+    VALUES (${lockKey}, jsonb_build_object('locked', true, 'owner', ${ownerId}), NOW())
+    ON CONFLICT ("key") DO UPDATE
+    SET "value" = EXCLUDED."value", "updatedAt" = NOW()
+    WHERE COALESCE(("Setting"."value"->>'locked')::boolean, false) = false
+       OR "Setting"."updatedAt" < NOW() - (${CRON_LOCK_TTL_MINUTES} * INTERVAL '1 minute')
+    RETURNING "key"
+  `;
+  return rows.length > 0;
+}
+
+async function releaseCronLock(job: string, ownerId: string): Promise<void> {
+  const lockKey = `cron_lock_${job}`;
+  await db.$executeRaw`
+    UPDATE "Setting"
+    SET "value" = jsonb_build_object('locked', false, 'owner', ${ownerId}), "updatedAt" = NOW()
+    WHERE "key" = ${lockKey} AND "value"->>'owner' = ${ownerId}
+  `;
+}
+
+async function pruneOldCronLogs(): Promise<number> {
+  const cutoff = new Date(Date.now() - CRON_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const res = await db.cronJobLog.deleteMany({
+    where: { startedAt: { lt: cutoff } },
+  });
+  return res.count;
+}
+
+// --------------------------------------------------------------------------------
 // Master Runner: Run specific or all cron jobs
 // --------------------------------------------------------------------------------
-const globalForCronEngine = globalThis as typeof globalThis & {
-  __eramCronRunning?: boolean;
-};
-
 export async function runCron(job: "minute" | "morning" | "evening" | "monthly" | "all" = "all") {
-  if (globalForCronEngine.__eramCronRunning) {
+  const ownerId = crypto.randomUUID();
+  const acquired = await acquireCronLock(job, ownerId);
+  if (!acquired) {
+    logCron("warn", "job.skipped", { job, reason: "Lock held by another process" });
     return { ok: false, job, skipped: true, reason: "Cron job already in progress" };
   }
 
-  globalForCronEngine.__eramCronRunning = true;
   const startedAt = new Date();
   const results: Record<string, any> = {};
   let totalProcessed = 0;
+
+  if (job !== "minute") {
+    logCron("info", "job.started", { job, ownerId });
+  }
 
   try {
     if (job === "minute" || job === "all") {
       results.reminders = await processDueReminders();
       results.meetings = await checkMeetingAlerts();
       results.urgentSLA = await checkUrgentIssuesAndApprovals();
-      totalProcessed += (results.reminders?.processed || 0) + (results.meetings?.alerted || 0);
+      totalProcessed +=
+        (results.reminders?.processed || 0) +
+        (results.meetings?.alerted || 0) +
+        (results.urgentSLA?.slaAlerts || 0);
     }
 
     if (job === "morning" || job === "all") {
       results.tasks = await checkTaskDeadlines();
       results.milestones = await checkMilestonesAndRollouts();
       results.licences = await checkLicenceRenewals();
+      results.prunedCronLogs = await pruneOldCronLogs();
       totalProcessed += (results.tasks?.created || 0) + (results.milestones?.processed || 0) + (results.licences?.processed || 0);
     }
 
@@ -711,34 +767,70 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
       results.monthlyRollouts = await checkMilestonesAndRollouts();
     }
 
-    // Record log
-    await db.cronJobLog.create({
-      data: {
-        jobName: job,
-        startedAt,
-        finishedAt: new Date(),
-        status: "success",
-        processed: totalProcessed,
-        details: results,
-      },
-    });
+    const finishedAt = new Date();
+    const durationMs = finishedAt.getTime() - startedAt.getTime();
+    const shouldRecordLog = job !== "minute" || totalProcessed > 0;
 
-    return { ok: true, job, totalProcessed, results };
+    if (shouldRecordLog) {
+      await db.cronJobLog.create({
+        data: {
+          jobName: job,
+          startedAt,
+          finishedAt,
+          status: "success",
+          processed: totalProcessed,
+          details: results,
+        },
+      });
+
+      logCron("info", "job.finished", { job, status: "success", durationMs, processed: totalProcessed });
+    }
+
+    return { ok: true, job, totalProcessed, durationMs, results };
   } catch (err: any) {
-    await db.cronJobLog.create({
-      data: {
-        jobName: job,
-        startedAt,
-        finishedAt: new Date(),
-        status: "failed",
-        processed: totalProcessed,
-        details: results,
-        error: err.message || String(err),
-      },
-    });
-    return { ok: false, job, error: err.message, results };
+    const finishedAt = new Date();
+    const durationMs = finishedAt.getTime() - startedAt.getTime();
+    const errMsg = err?.message || String(err);
+
+    logCron("error", "job.failed", { job, durationMs, processed: totalProcessed, error: errMsg });
+
+    try {
+      await db.cronJobLog.create({
+        data: {
+          jobName: job,
+          startedAt,
+          finishedAt,
+          status: "failed",
+          processed: totalProcessed,
+          details: results,
+          error: errMsg,
+        },
+      });
+    } catch (logErr) {
+      logCron("error", "job.log_write_failed", { job, error: String(logErr) });
+    }
+
+    try {
+      await createNotificationForRoles(["Admin"], {
+        title: `Cron job "${job}" failed`,
+        message: errMsg.slice(0, 300),
+        type: "reminder",
+        link: "/admin-panel?tab=cron",
+        priority: "urgent",
+        entityType: "cron",
+        entityId: `${job}-${startedAt.toISOString().slice(0, 10)}`,
+      });
+    } catch (notifyErr) {
+      logCron("error", "job.failure_notify_failed", { job, error: String(notifyErr) });
+    }
+
+    return { ok: false, job, durationMs, error: errMsg, results };
   } finally {
-    globalForCronEngine.__eramCronRunning = false;
+    try {
+      await releaseCronLock(job, ownerId);
+    } catch (unlockErr) {
+      logCron("error", "job.unlock_failed", { job, ownerId, error: String(unlockErr) });
+    }
   }
 }
 
@@ -747,6 +839,8 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
 // --------------------------------------------------------------------------------
 const globalForCronScheduler = globalThis as typeof globalThis & {
   __eramCronInitialized?: boolean;
+  __eramCronTasks?: ScheduledTask[];
+  __eramCronStartupTimer?: ReturnType<typeof setTimeout>;
 };
 
 type ScheduledJob = "minute" | "morning" | "evening" | "monthly";
@@ -757,8 +851,8 @@ function scheduleJob(name: string, expression: string, job: ScheduledJob) {
     async () => {
       try {
         await runCron(job);
-      } catch (err) {
-        console.error(`[CRON] ${name} job error:`, err);
+      } catch (err: any) {
+        logCron("error", "scheduler.unhandled_error", { job: name, error: err?.message || String(err) });
       }
     },
     { name, noOverlap: true }
@@ -772,20 +866,46 @@ export function startCronScheduler() {
   if (globalForCronScheduler.__eramCronInitialized) return;
   globalForCronScheduler.__eramCronInitialized = true;
 
-  console.log("[CRON] node-cron scheduler initialized.");
+  logCron("info", "scheduler.initialized", {
+    schedules: {
+      minute: "* * * * *",
+      morning: "30 8 * * *",
+      evening: "0 17 * * *",
+      monthly: "30 8 1 * *",
+    },
+  });
 
   // Run initial scan on startup (after 5 seconds delay so server finishes booting)
-  setTimeout(async () => {
+  globalForCronScheduler.__eramCronStartupTimer = setTimeout(async () => {
     try {
-      console.log("[CRON] Running initial startup check...");
+      logCron("info", "scheduler.startup_check");
       await runCron("minute");
-    } catch (e) {
-      console.error("[CRON] Startup check error:", e);
+    } catch (e: any) {
+      logCron("error", "scheduler.startup_check_failed", { error: e?.message || String(e) });
     }
   }, 5000);
 
-  scheduleJob("minute", "* * * * *", "minute");
-  scheduleJob("morning", "30 8 * * *", "morning");
-  scheduleJob("evening", "0 17 * * *", "evening");
-  scheduleJob("monthly", "30 8 1 * *", "monthly");
+  globalForCronScheduler.__eramCronTasks = [
+    scheduleJob("minute", "* * * * *", "minute"),
+    scheduleJob("morning", "30 8 * * *", "morning"),
+    scheduleJob("evening", "0 17 * * *", "evening"),
+    scheduleJob("monthly", "30 8 1 * *", "monthly"),
+  ];
+}
+
+/**
+ * Stops all scheduled node-cron tasks in this process.
+ */
+export function stopCronScheduler() {
+  if (globalForCronScheduler.__eramCronStartupTimer) {
+    clearTimeout(globalForCronScheduler.__eramCronStartupTimer);
+    globalForCronScheduler.__eramCronStartupTimer = undefined;
+  }
+  const tasks = globalForCronScheduler.__eramCronTasks ?? [];
+  for (const task of tasks) {
+    task.stop();
+  }
+  globalForCronScheduler.__eramCronTasks = [];
+  globalForCronScheduler.__eramCronInitialized = false;
+  logCron("info", "scheduler.stopped");
 }
