@@ -13,14 +13,18 @@ import {
   createNotificationForDeveloper,
 } from "@/server/notifications";
 
-const nowHM = () => {
-  const d = new Date();
-  return (
-    String(d.getHours()).padStart(2, "0") +
-    ":" +
-    String(d.getMinutes()).padStart(2, "0")
-  );
-};
+const CRON_TIMEZONE = process.env.CRON_TIMEZONE || process.env.TZ || "Asia/Kolkata";
+if (!process.env.TZ) {
+  process.env.TZ = CRON_TIMEZONE;
+}
+
+const nowHM = () =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: CRON_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
 
 // --------------------------------------------------------------------------------
 // 1. Process Due Reminders (Manual + Auto)
@@ -982,7 +986,7 @@ function scheduleJob(name: string, expression: string, job: ScheduledJob) {
         logCron("error", `Scheduler Unhandled Error — "${name}"`, { Error: err?.message || String(err) });
       }
     },
-    { name, noOverlap: true }
+    { name, noOverlap: true, timezone: CRON_TIMEZONE }
   );
 }
 
@@ -994,6 +998,7 @@ export function startCronScheduler() {
   globalForCronScheduler.__eramCronInitialized = true;
 
   logCron("info", "Cron Scheduler Initialized", {
+    Timezone: CRON_TIMEZONE,
     Minute: "* * * * *",
     Morning: "30 8 * * *",
     Evening: "0 17 * * *",

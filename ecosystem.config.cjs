@@ -28,6 +28,7 @@ module.exports = {
       env: {
         NODE_ENV: "production",
         ENABLE_IN_APP_CRON: "false",
+        TZ: "Asia/Kolkata",
       },
     },
     {
@@ -46,6 +47,7 @@ module.exports = {
       merge_logs: true,
       env: {
         NODE_ENV: "production",
+        TZ: "Asia/Kolkata",
       },
     },
   ],
