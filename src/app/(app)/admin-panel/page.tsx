@@ -33,20 +33,25 @@ export default async function AdminPanelPage({ searchParams }: { searchParams: P
       fromName: spStatus.fromName,
       missing: spStatus.missing,
     };
-    const rows = await db.emailLog.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    });
-    emailLogs = rows.map(r => ({
-      id: r.id,
-      toEmail: r.toEmail,
-      toName: r.toName,
-      subject: r.subject,
-      category: r.category,
-      status: r.status,
-      error: r.error,
-      createdAt: r.createdAt.toISOString(),
-    }));
+    try {
+      const rows = await db.emailLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      });
+      emailLogs = rows.map(r => ({
+        id: r.id,
+        toEmail: r.toEmail,
+        toName: r.toName,
+        subject: r.subject,
+        category: r.category,
+        status: r.status,
+        error: r.error,
+        createdAt: r.createdAt.toISOString(),
+      }));
+    } catch (err) {
+      console.error("[ADMIN_PANEL] Failed to load EmailLog (run prisma migrate deploy / db push):", err);
+      emailLogs = [];
+    }
   }
 
   let cronLogs: any[] = [];
