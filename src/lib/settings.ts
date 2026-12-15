@@ -23,6 +23,13 @@ export async function fetchNotifySettings(): Promise<NotifySettings> {
     sla: { Urgent: num(n.slaUrgent, 4), High: num(n.slaHigh, 24), Normal: num(n.slaNormal, 72) },
     approvalPriorities: Array.isArray(n.apIss) ? n.apIss : ["Urgent", "High"],
     approveDevTasks: n.apDevTasks !== false,
+    emailEnabled: n.emailEnabled === true,
+    emailReminders: n.emailReminders !== false,
+    emailMeetings: n.emailMeetings !== false,
+    emailTasks: n.emailTasks !== false,
+    emailStandups: n.emailStandups !== false,
+    emailAlerts: n.emailAlerts !== false,
+    replyToEmail: typeof n.replyToEmail === "string" ? n.replyToEmail : "",
     templates: Object.fromEntries(
       (Object.keys(TEMPLATE_DEFAULTS) as TemplateKey[]).map(k => [k, { ...TEMPLATE_DEFAULTS[k], ...(tpl[k] ?? {}), label: TEMPLATE_DEFAULTS[k].label }]),
     ) as NotifySettings["templates"],

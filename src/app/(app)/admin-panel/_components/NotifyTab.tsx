@@ -26,6 +26,7 @@ import { RecordDetailModal } from "@/components/ui/RecordDetailModal";
 import { confirmAction } from "@/components/ui/ConfirmCloseModal";
 import { toast } from "@/components/ui/Toaster";
 import { useCompose } from "@/components/shared/compose/Compose";
+import { EmailDeliveryCard, type EmailLogDTO, type EmailStatusDTO } from "./EmailDeliveryCard";
 import { AntCheckbox, AntInput, AntTable, AntTextArea, AntTimePicker, type ColumnsType } from "@/components/ui/antd";
 
 type DevContact = { id: string; name: string; email: string; whatsapp: string };
@@ -33,6 +34,9 @@ type DevContact = { id: string; name: string; email: string; whatsapp: string };
 type Props = {
   notify: NotifySettings;
   developers: DevContact[];
+  emailStatus?: EmailStatusDTO;
+  emailLogs?: EmailLogDTO[];
+  defaultTestEmail?: string;
 };
 
 const PLACEHOLDERS = ["{name}", "{date}", "{items}", "{overdue}", "{item}", "{project}", "{due}", "{summary}", "{link}"];
@@ -127,7 +131,7 @@ function formatTime12h(hhmm: string) {
   return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${suffix}`;
 }
 
-export function NotifyTab({ notify, developers }: Props) {
+export function NotifyTab({ notify, developers, emailStatus, emailLogs = [], defaultTestEmail = "" }: Props) {
   const compose = useCompose();
   const [f, setF] = useState<NotifySettings>(notify);
   const [devRows, setDevRows] = useState<DevContact[]>(developers);
@@ -1135,6 +1139,16 @@ export function NotifyTab({ notify, developers }: Props) {
             </div>
           </div>
         </Panel>
+      )}
+
+      {emailStatus && (
+        <EmailDeliveryCard
+          notify={f}
+          onNotifyUpdated={setF}
+          emailStatus={emailStatus}
+          emailLogs={emailLogs}
+          defaultTestEmail={defaultTestEmail}
+        />
       )}
     </>
   );

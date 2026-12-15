@@ -5,7 +5,9 @@ import { db } from "@/lib/db";
 import { requireViewer } from "@/lib/session";
 import { isAdmin } from "@/lib/permissions";
 import { getLists, getNotifySettings } from "@/lib/settings";
+import { getSendPulseStatus } from "@/server/email/sendpulse";
 import { AdminPanelView } from "./_components/AdminPanelView";
+import type { EmailLogDTO, EmailStatusDTO } from "./_components/EmailDeliveryCard";
 
 export const metadata: Metadata = { title: "Admin panel" };
 
@@ -18,6 +20,34 @@ export default async function AdminPanelPage({ searchParams }: { searchParams: P
   const tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as (typeof TABS)[number]) : "notify";
 
   const [notify, lists, developers] = await Promise.all([getNotifySettings(), getLists(), db.developer.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, email: true, whatsapp: true } })]);
+
+  let emailStatus: EmailStatusDTO | undefined;
+  let emailLogs: EmailLogDTO[] = [];
+  if (tab === "notify") {
+    const spStatus = getSendPulseStatus();
+    emailStatus = {
+      envEnabled: spStatus.envEnabled,
+      configured: spStatus.configured,
+      ready: spStatus.ready,
+      fromEmail: spStatus.fromEmail,
+      fromName: spStatus.fromName,
+      missing: spStatus.missing,
+    };
+    const rows = await db.emailLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    emailLogs = rows.map(r => ({
+      id: r.id,
+      toEmail: r.toEmail,
+      toName: r.toName,
+      subject: r.subject,
+      category: r.category,
+      status: r.status,
+      error: r.error,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
 
   let cronLogs: any[] = [];
   if (tab === "cron") {
@@ -64,5 +94,19 @@ export default async function AdminPanelPage({ searchParams }: { searchParams: P
     };
   }
 
-  return <AdminPanelView tab={tab} notify={notify} lists={lists} developers={developers} log={log} areas={areas} data={data} cronLogs={cronLogs} />;
+  return (
+    <AdminPanelView
+      tab={tab}
+      notify={notify}
+      lists={lists}
+      developers={developers}
+      log={log}
+      areas={areas}
+      data={data}
+      cronLogs={cronLogs}
+      emailStatus={emailStatus}
+      emailLogs={emailLogs}
+      defaultTestEmail={viewer.email}
+    />
+  );
 }

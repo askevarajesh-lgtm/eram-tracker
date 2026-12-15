@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { composeData, noteMessage, type ComposeData, type ComposeRecipient } from "@/server/compose";
+import { sendComposedEmail } from "@/server/email/actions";
 import { fillTemplate, type TemplateKey } from "@/lib/settings-defaults";
 import { Panel } from "@/components/ui/Panel";
 import { Chip } from "@/components/ui/Chip";
@@ -43,6 +44,7 @@ function ComposePanel({ opts, onClose }: { opts: ComposeOptions; onClose: () => 
   const [subject, setSubject] = useState(opts.subject ?? "");
   const [body, setBody] = useState(opts.body ?? "");
   const [sel, setSel] = useState<Set<string>>(() => new Set([...(opts.devIds ?? []), ...(opts.manager ? ["_mgr"] : []), ...(opts.extra ?? []).map(e => e.id)]));
+  const [sendingId, setSendingId] = useState<string | null>(null);
 
   useEffect(() => {
     composeData().then(d => {
@@ -67,13 +69,54 @@ function ComposePanel({ opts, onClose }: { opts: ComposeOptions; onClose: () => 
     try { await navigator.clipboard.writeText(fillTemplate(body, vars(r))); toast("Message copied"); } catch { toast("Couldn't copy. Select the text and copy it yourself."); }
   };
   const label = data?.templates[tpl].label ?? "";
+  const sendDirectOne = async (r: ComposeRecipient) => {
+    if (!r.email) return;
+    const msg = fillTemplate(body, vars(r)).trim();
+    const sub = fillTemplate(subject, vars(r)).trim() || label || "ERAM HCM Tracker";
+    if (!msg) { toast("Message cannot be empty."); return; }
+    setSendingId(r.id);
+    try {
+      const res = await sendComposedEmail({
+        label,
+        recipients: [{ email: r.email, name: r.name, subject: sub, message: msg }],
+      });
+      if (res.ok) toast(`Email sent to ${r.name}`);
+      else toast(res.error);
+    } finally {
+      setSendingId(null);
+    }
+  };
+  const sendDirectAll = async () => {
+    if (!chosen.length) return;
+    const payload = chosen
+      .map(r => ({
+        email: r.email,
+        name: r.name,
+        subject: fillTemplate(subject, vars(r)).trim() || label || "ERAM HCM Tracker",
+        message: fillTemplate(body, vars(r)).trim(),
+      }))
+      .filter(p => p.message.length > 0);
+    if (!payload.length) { toast("Message cannot be empty."); return; }
+    setSendingId("_all");
+    try {
+      const res = await sendComposedEmail({ label, recipients: payload });
+      if (res.ok) {
+        const d = res.data;
+        toast(d && d.failed > 0 ? `Sent ${d.sent}, failed ${d.failed}` : `Sent ${d?.sent ?? payload.length} email(s) via SendPulse`);
+      } else {
+        toast(res.error);
+      }
+    } finally {
+      setSendingId(null);
+    }
+  };
   const dirty = !!data && (subject !== (opts.subject ?? data.templates[tpl]?.subject ?? "") || body !== (opts.body ?? data.templates[tpl]?.body ?? ""));
 
   return (
     <Panel
       wide
       title="Send a message"
-      subtitle="Choose who gets it, check the text, then open WhatsApp or email for each person. You press Send in WhatsApp or your email app."
+      subtitle="Choose who gets it, check the text, then send directly via SendPulse email or open WhatsApp / your email app."
       dirty={dirty}
       onClose={onClose}
       footer={({ requestClose }) => (
@@ -167,13 +210,23 @@ function ComposePanel({ opts, onClose }: { opts: ComposeOptions; onClose: () => 
                         </a>
                       )}
                       {r.email && (
-                        <a
-                          className="btn"
-                          href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(sub)}&body=${encodeURIComponent(msg)}`}
-                          onClick={() => noteMessage("Email", r.name, label)}
-                        >
-                          Email
-                        </a>
+                        <>
+                          <button
+                            className="btn primary"
+                            type="button"
+                            disabled={sendingId !== null}
+                            onClick={() => void sendDirectOne(r)}
+                          >
+                            {sendingId === r.id ? "Sending…" : "Send"}
+                          </button>
+                          <a
+                            className="btn"
+                            href={`mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(sub)}&body=${encodeURIComponent(msg)}`}
+                            onClick={() => noteMessage("Email", r.name, label)}
+                          >
+                            Mail app
+                          </a>
+                        </>
                       )}
                       <button className="btn" type="button" onClick={() => copy(r)}>Copy</button>
                     </div>
@@ -198,9 +251,19 @@ function ComposePanel({ opts, onClose }: { opts: ComposeOptions; onClose: () => 
           })()}
           {chosen.length > 1 && (
             <div className="banner" style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
-              <span>Email all {chosen.length} selected in one message. {"{name}"} becomes “team”.</span>
-              <a className="btn primary" href={`mailto:${chosen.map(r => encodeURIComponent(r.email)).join(",")}?subject=${encodeURIComponent(fillTemplate(subject, { ...vars(chosen[0]), name: "team" }))}&body=${encodeURIComponent(fillTemplate(body, { ...vars(chosen[0]), name: "team", items: "", overdue: "" }))}`}
-                onClick={() => noteMessage("Email", `${chosen.length} people`, label)}>Email all</a>
+              <span>Send personalized email to all {chosen.length} selected recipients.</span>
+              <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={sendingId !== null}
+                  onClick={() => void sendDirectAll()}
+                >
+                  {sendingId === "_all" ? "Sending…" : `Send all (${chosen.length})`}
+                </button>
+                <a className="btn" href={`mailto:${chosen.map(r => encodeURIComponent(r.email)).join(",")}?subject=${encodeURIComponent(fillTemplate(subject, { ...vars(chosen[0]), name: "team" }))}&body=${encodeURIComponent(fillTemplate(body, { ...vars(chosen[0]), name: "team", items: "", overdue: "" }))}`}
+                  onClick={() => noteMessage("Email", `${chosen.length} people`, label)}>Mail app</a>
+              </div>
             </div>
           )}
         </>

@@ -30,6 +30,14 @@ export type NotifySettings = {
   approvalPriorities: string[];
   /** new tasks created by developers wait for approval */
   approveDevTasks: boolean;
+  /** SendPulse email delivery settings */
+  emailEnabled: boolean;
+  emailReminders: boolean;
+  emailMeetings: boolean;
+  emailTasks: boolean;
+  emailStandups: boolean;
+  emailAlerts: boolean;
+  replyToEmail: string;
   templates: Record<TemplateKey, Template>;
 };
 

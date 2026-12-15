@@ -202,6 +202,13 @@ const notifyInput = z.object({
   dailyTime: z.string().regex(/^\d{2}:\d{2}$/), days: z.array(z.number().int().min(0).max(6)), dailyOn: z.boolean(), overdueOn: z.boolean(),
   sla: z.object({ Urgent: z.number().positive(), High: z.number().positive(), Normal: z.number().positive() }),
   approvalPriorities: z.array(z.enum(["Urgent", "High", "Normal"])), approveDevTasks: z.boolean(),
+  emailEnabled: z.boolean().optional(),
+  emailReminders: z.boolean().optional(),
+  emailMeetings: z.boolean().optional(),
+  emailTasks: z.boolean().optional(),
+  emailStandups: z.boolean().optional(),
+  emailAlerts: z.boolean().optional(),
+  replyToEmail: z.string().max(200).optional(),
   templates: z.record(z.string(), z.object({ subject: z.string().max(300), body: z.string().max(4000) })),
 });
 export type NotifyInput = z.input<typeof notifyInput>;
@@ -217,6 +224,13 @@ export async function saveNotifySettings(raw: NotifyInput): Promise<ActionResult
     managerName: f.managerName, managerEmail: f.managerEmail, managerWa: f.managerWa, link: f.link, dailyTime: f.dailyTime, days: f.days,
     dailyOn: f.dailyOn, overdueOn: f.overdueOn, slaUrgent: f.sla.Urgent, slaHigh: f.sla.High, slaNormal: f.sla.Normal,
     apIss: f.approvalPriorities, apDevTasks: f.approveDevTasks,
+    emailEnabled: f.emailEnabled ?? false,
+    emailReminders: f.emailReminders ?? true,
+    emailMeetings: f.emailMeetings ?? true,
+    emailTasks: f.emailTasks ?? true,
+    emailStandups: f.emailStandups ?? true,
+    emailAlerts: f.emailAlerts ?? true,
+    replyToEmail: (f.replyToEmail ?? "").trim(),
     tpl: Object.fromEntries(Object.keys(TEMPLATE_DEFAULTS).map(k => [k, f.templates[k] ?? TEMPLATE_DEFAULTS[k as keyof typeof TEMPLATE_DEFAULTS]])),
   };
   await db.$transaction(async tx => {

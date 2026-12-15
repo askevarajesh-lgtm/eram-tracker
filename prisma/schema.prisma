@@ -700,3 +700,22 @@ model CronJobLog {
 
   @@index([jobName, startedAt])
 }
+
+model EmailLog {
+  id         String   @id @default(cuid())
+  dedupKey   String?  @unique
+  toEmail    String
+  toName     String   @default("")
+  subject    String
+  category   String   @default("reminder") // reminder | meeting | task | standup | licence | milestone | rollout | issue | approval | manual | test
+  entityType String?
+  entityId   String?
+  status     String   @default("sent") // sent | failed | skipped
+  providerId String?
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([category, createdAt])
+  @@index([toEmail])
+}

@@ -12,6 +12,23 @@ import {
   createNotificationForRoles,
   createNotificationForDeveloper,
 } from "@/server/notifications";
+import {
+  dispatchEmail,
+  dispatchEmailBatch,
+  resolveAccountRecipient,
+  resolveDeveloperRecipient,
+  resolveRoleRecipients,
+  uniqueRecipients,
+  type EmailRecipient,
+} from "@/server/email/dispatcher";
+
+type EmailCounts = { sent: number; skipped: number; failed: number };
+const emptyEmailCounts = (): EmailCounts => ({ sent: 0, skipped: 0, failed: 0 });
+const addEmailCounts = (target: EmailCounts, add: EmailCounts) => {
+  target.sent += add.sent;
+  target.skipped += add.skipped;
+  target.failed += add.failed;
+};
 
 const CRON_TIMEZONE = process.env.CRON_TIMEZONE || process.env.TZ || "Asia/Kolkata";
 if (!process.env.TZ) {
@@ -58,6 +75,7 @@ export async function processDueReminders() {
   });
 
   let notifiedCount = 0;
+  const emailStats = emptyEmailCounts();
 
   for (const r of due) {
     const link = r.taskId
@@ -126,17 +144,53 @@ export async function processDueReminders() {
         ? r.developers.map((d) => d.developer.name).join(", ")
         : r.createdBy?.name || "Admins & Managers";
 
+    // Email dispatch (deduped per reminder + due date + recipient)
+    const emailRecipients: EmailRecipient[] = [];
+    if (r.createdById) {
+      const creator = await resolveAccountRecipient(r.createdById);
+      if (creator) emailRecipients.push(creator);
+    }
+    if (r.developers.length > 0) {
+      for (const dev of r.developers) {
+        const rec = await resolveDeveloperRecipient(dev.developerId);
+        if (rec) emailRecipients.push(rec);
+      }
+    } else if (!r.createdById) {
+      emailRecipients.push(...(await resolveRoleRecipients(["Admin", "Manager"])));
+    }
+
+    const emailRes = await dispatchEmailBatch(emailRecipients, {
+      subject: title,
+      title,
+      message,
+      category: "reminder",
+      categoryLabel: `${sourceLabel} Reminder`,
+      priority: r.developers.length > 0 || r.createdById ? "high" : "normal",
+      link,
+      ctaLabel: r.taskId ? "View Task" : "View Reminder",
+      entityType,
+      entityId,
+      meta: [
+        { label: "Type", value: `${sourceLabel} Reminder` },
+        { label: "Due", value: `${dayStr(r.date)} ${r.time || "all-day"}`.trim() },
+        { label: "Assigned", value: assignedNames },
+      ],
+      dedupKeyFor: (rec) => `reminder:${r.id}:${dayStr(r.date)}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, emailRes);
+
     logCron("info", `Reminder — ${r.title}`, {
       Type: `${sourceLabel} Reminder`,
       Due: `${dayStr(r.date)} ${r.time || "all-day"}`.trim(),
       Assigned: assignedNames,
       Note: r.note ? r.note.slice(0, 120) : undefined,
+      Emails: emailRes.sent > 0 || emailRes.failed > 0 ? `${emailRes.sent} sent, ${emailRes.failed} failed` : undefined,
     });
 
     notifiedCount++;
   }
 
-  return { processed: due.length, notified: notifiedCount };
+  return { processed: due.length, notified: notifiedCount, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -174,6 +228,7 @@ export async function checkTaskDeadlines() {
   });
 
   let createdCount = 0;
+  const emailStats = emptyEmailCounts();
 
   // Process upcoming tasks
   for (const t of upcomingTasks) {
@@ -219,6 +274,7 @@ export async function checkTaskDeadlines() {
 
     // Notify assignees if due today
     if (isDueToday) {
+      const devRecipients: EmailRecipient[] = [];
       for (const a of t.assignees) {
         await createNotificationForDeveloper(a.developerId, {
           title: `Task #${t.sno} Due Today`,
@@ -229,7 +285,29 @@ export async function checkTaskDeadlines() {
           entityType: "task",
           entityId: t.id,
         });
+        const rec = await resolveDeveloperRecipient(a.developerId);
+        if (rec) devRecipients.push(rec);
       }
+
+      const emailRes = await dispatchEmailBatch(devRecipients, {
+        subject: `Task #${t.sno} Due Today: ${t.title}`,
+        title: `Task #${t.sno} Due Today`,
+        message: `${t.title} [${t.project?.name ?? "General"}]`,
+        category: "task",
+        categoryLabel: "Task Due Today",
+        priority: "high",
+        link: `/tasks?view=${t.id}`,
+        ctaLabel: "View Task",
+        entityType: "task",
+        entityId: t.id,
+        meta: [
+          { label: "Task", value: `#${t.sno}` },
+          { label: "Project", value: t.project?.name ?? "General" },
+          { label: "Due Date", value: fmtDay(dueStr) },
+        ],
+        dedupKeyFor: (rec) => `task-due:${t.id}:${curDay}:${rec.email}`,
+      });
+      addEmailCounts(emailStats, emailRes);
     }
 
     createdCount++;
@@ -237,7 +315,7 @@ export async function checkTaskDeadlines() {
 
   // Process overdue tasks (notify once a day)
   for (const t of overdueTasks) {
-    const title = `Overdue: Task #${t.sno} (${fmtDay(t.dueDate)}) - ${t.title}`;
+    const devRecipients: EmailRecipient[] = [];
     for (const a of t.assignees) {
       await createNotificationForDeveloper(a.developerId, {
         title: `Overdue Task #${t.sno}`,
@@ -248,7 +326,29 @@ export async function checkTaskDeadlines() {
         entityType: "task",
         entityId: t.id,
       });
+      const rec = await resolveDeveloperRecipient(a.developerId);
+      if (rec) devRecipients.push(rec);
     }
+
+    const emailRes = await dispatchEmailBatch(devRecipients, {
+      subject: `Overdue Task #${t.sno}: ${t.title}`,
+      title: `Overdue Task #${t.sno}`,
+      message: `${t.title} is past its due date (${fmtDay(t.dueDate)}). Please update its status or expected completion date.`,
+      category: "task",
+      categoryLabel: "Overdue Task",
+      priority: "urgent",
+      link: `/tasks?view=${t.id}`,
+      ctaLabel: "Update Task",
+      entityType: "task",
+      entityId: t.id,
+      meta: [
+        { label: "Task", value: `#${t.sno}` },
+        { label: "Project", value: t.project?.name ?? "General" },
+        { label: "Due Date", value: fmtDay(t.dueDate) },
+      ],
+      dedupKeyFor: (rec) => `task-overdue:${t.id}:${curDay}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, emailRes);
   }
 
   if (upcomingTasks.length > 0 || overdueTasks.length > 0) {
@@ -257,10 +357,11 @@ export async function checkTaskDeadlines() {
       DueSoonOrToday: upcomingTasks.length,
       Overdue: overdueTasks.length,
       RemindersUpserted: createdCount,
+      Emails: emailStats.sent > 0 || emailStats.failed > 0 ? `${emailStats.sent} sent, ${emailStats.failed} failed` : undefined,
     });
   }
 
-  return { upcoming: upcomingTasks.length, overdue: overdueTasks.length, created: createdCount };
+  return { upcoming: upcomingTasks.length, overdue: overdueTasks.length, created: createdCount, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -286,6 +387,7 @@ export async function checkMeetingAlerts() {
 
   const nowMs = Date.now();
   let alertedCount = 0;
+  const emailStats = emptyEmailCounts();
 
   for (const m of meetings) {
     const remindMins = m.remindMinutes || 30;
@@ -310,6 +412,12 @@ export async function checkMeetingAlerts() {
         });
       }
 
+      const emailRecipients: EmailRecipient[] = [];
+      if (m.createdById) {
+        const creator = await resolveAccountRecipient(m.createdById);
+        if (creator) emailRecipients.push(creator);
+      }
+
       for (const d of m.developers) {
         await createNotificationForDeveloper(d.developerId, {
           title,
@@ -320,13 +428,37 @@ export async function checkMeetingAlerts() {
           entityType: "meeting",
           entityId: m.id,
         });
+        const rec = await resolveDeveloperRecipient(d.developerId);
+        if (rec) emailRecipients.push(rec);
       }
+
+      const emailRes = await dispatchEmailBatch(emailRecipients, {
+        subject: title,
+        title,
+        message: `${m.agenda ? `${m.agenda}\n\n` : ""}${message}`,
+        category: "meeting",
+        categoryLabel: "Meeting Alert",
+        priority: "high",
+        link: `/calendar?view=${m.id}`,
+        ctaLabel: "Open Calendar",
+        entityType: "meeting",
+        entityId: m.id,
+        meta: [
+          { label: "Time", value: m.startTime || "09:00" },
+          { label: "Mode", value: m.mode || "Online" },
+          { label: "Project", value: m.project?.name ?? "" },
+          { label: "Location", value: m.location || "" },
+        ],
+        dedupKeyFor: (rec) => `meeting:${m.id}:${curDay}:${rec.email}`,
+      });
+      addEmailCounts(emailStats, emailRes);
 
       logCron("info", `Scheduled Task — ${m.title}`, {
         Type: "Meeting Alert",
         Time: m.startTime || "09:00",
         Project: m.project?.name ?? undefined,
         Recipients: m.developers.length > 0 ? `${m.developers.length} developer(s)` : m.createdBy?.name || "Creator",
+        Emails: emailRes.sent > 0 || emailRes.failed > 0 ? `${emailRes.sent} sent, ${emailRes.failed} failed` : undefined,
       });
 
       alertedCount++;
@@ -364,7 +496,7 @@ export async function checkMeetingAlerts() {
     });
   }
 
-  return { totalMeetings: meetings.length, alerted: alertedCount };
+  return { totalMeetings: meetings.length, alerted: alertedCount, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -399,6 +531,8 @@ export async function checkMilestonesAndRollouts() {
   });
 
   let processedCount = 0;
+  const emailStats = emptyEmailCounts();
+  const managerRecipients = await resolveRoleRecipients(["Admin", "Manager"]);
 
   for (const m of milestones) {
     if (!m.target) continue;
@@ -447,6 +581,26 @@ export async function checkMilestonesAndRollouts() {
       entityId: m.id,
     });
 
+    const msEmailRes = await dispatchEmailBatch(managerRecipients, {
+      subject: title,
+      title,
+      message: `Target: ${fmtDay(targetStr)}. Status: ${m.status}.${m.note ? ` ${m.note}` : ""}`,
+      category: "milestone",
+      categoryLabel: "Milestone",
+      priority: isOverdue ? "urgent" : "high",
+      link: `/plan?tab=milestones&edit=${m.id}`,
+      ctaLabel: "View Milestone",
+      entityType: "milestone",
+      entityId: m.id,
+      meta: [
+        { label: "Project", value: m.project?.name ?? "General" },
+        { label: "Target", value: fmtDay(targetStr) },
+        { label: "Owner", value: m.owner || "Unassigned" },
+      ],
+      dedupKeyFor: (rec) => `milestone:${m.id}:${curDay}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, msEmailRes);
+
     processedCount++;
   }
 
@@ -492,6 +646,26 @@ export async function checkMilestonesAndRollouts() {
       entityId: r.id,
     });
 
+    const roEmailRes = await dispatchEmailBatch(managerRecipients, {
+      subject: title,
+      title,
+      message: `Target go-live on ${fmtDay(targetStr)}. Progress: ${r.progress ?? 0}%.`,
+      category: "rollout",
+      categoryLabel: "Rollout",
+      priority: "high",
+      link: `/overview`,
+      ctaLabel: "View Overview",
+      entityType: "rollout",
+      entityId: r.id,
+      meta: [
+        { label: "Project", value: r.project.name },
+        { label: "Company", value: r.company.name },
+        { label: "Target", value: fmtDay(targetStr) },
+      ],
+      dedupKeyFor: (rec) => `rollout:${r.id}:${curDay}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, roEmailRes);
+
     processedCount++;
   }
 
@@ -501,10 +675,11 @@ export async function checkMilestonesAndRollouts() {
       Milestones: milestones.length,
       Rollouts: rollouts.length,
       Processed: processedCount,
+      Emails: emailStats.sent > 0 || emailStats.failed > 0 ? `${emailStats.sent} sent, ${emailStats.failed} failed` : undefined,
     });
   }
 
-  return { milestones: milestones.length, rollouts: rollouts.length, processed: processedCount };
+  return { milestones: milestones.length, rollouts: rollouts.length, processed: processedCount, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -527,6 +702,8 @@ export async function checkLicenceRenewals() {
   });
 
   let processedCount = 0;
+  const emailStats = emptyEmailCounts();
+  const managerRecipients = await resolveRoleRecipients(["Admin", "Manager"]);
 
   for (const l of licences) {
     if (!l.renewal) continue;
@@ -575,6 +752,26 @@ export async function checkLicenceRenewals() {
         entityType: "licence",
         entityId: l.id,
       });
+
+      const licEmailRes = await dispatchEmailBatch(managerRecipients, {
+        subject: title,
+        title,
+        message: `Expires on ${fmtDay(renewalStr)}. Vendor: ${l.vendor || "N/A"}. Cost: ${l.cost ? `${l.currency} ${l.cost}` : "N/A"}.`,
+        category: "licence",
+        categoryLabel: "Licence Renewal",
+        priority: daysLeft <= 15 ? "urgent" : "high",
+        link: `/licences?view=${l.id}`,
+        ctaLabel: "View Licence",
+        entityType: "licence",
+        entityId: l.id,
+        meta: [
+          { label: "Software", value: `${l.software} (${l.type})` },
+          { label: "Renewal", value: `${fmtDay(renewalStr)} (${daysLeft}d left)` },
+          { label: "Company", value: l.company?.name || "All" },
+        ],
+        dedupKeyFor: (rec) => `licence:${l.id}:${daysLeft}d:${rec.email}`,
+      });
+      addEmailCounts(emailStats, licEmailRes);
     }
 
     processedCount++;
@@ -585,10 +782,11 @@ export async function checkLicenceRenewals() {
       Type: "Licence Renewals",
       ExpiringLicences: licences.length,
       Processed: processedCount,
+      Emails: emailStats.sent > 0 || emailStats.failed > 0 ? `${emailStats.sent} sent, ${emailStats.failed} failed` : undefined,
     });
   }
 
-  return { licences: licences.length, processed: processedCount };
+  return { licences: licences.length, processed: processedCount, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -618,17 +816,42 @@ export async function checkStandupCompliance() {
 
   const submitted = new Set(standups.map((s) => s.developerId));
   const missing = developers.filter((d) => !submitted.has(d.id));
+  const emailStats = emptyEmailCounts();
 
   for (const dev of missing) {
+    const devMessage = `Hi ${dev.name.split(" ")[0]}, please submit today's update on ERAM HCM board.`;
     await createNotificationForDeveloper(dev.id, {
       title: "Daily Update Reminder",
-      message: `Hi ${dev.name.split(" ")[0]}, please submit today's update on ERAM HCM board.`,
+      message: devMessage,
       type: "standup",
       link: `/daily`,
       priority: "high",
       entityType: "standup",
       entityId: `standup-${dev.id}-${curDay}`,
     });
+
+    const rec = await resolveDeveloperRecipient(dev.id);
+    if (rec) {
+      const res = await dispatchEmail({
+        to: rec,
+        subject: `Daily Update Reminder – ${fmtDay(curDay)}`,
+        title: "Daily Update Reminder",
+        message: "Please submit today's daily update on the ERAM HCM board (what you completed, your plan, and any blockers).",
+        category: "standup",
+        categoryLabel: "Daily Update",
+        priority: "high",
+        link: `/daily`,
+        ctaLabel: "Submit Daily Update",
+        entityType: "standup",
+        entityId: `standup-${dev.id}-${curDay}`,
+        meta: [
+          { label: "Date", value: fmtDay(curDay) },
+          { label: "Cutoff", value: cfg.dailyTime },
+        ],
+        dedupKey: `standup:${dev.id}:${curDay}:${rec.email}`,
+      });
+      emailStats[res.status]++;
+    }
   }
 
   if (missing.length > 0) {
@@ -641,6 +864,26 @@ export async function checkStandupCompliance() {
       entityType: "standup",
       entityId: `standup-summary-${curDay}`,
     });
+
+    const managerRecipients = await resolveRoleRecipients(["Admin", "Manager"]);
+    const sumRes = await dispatchEmailBatch(managerRecipients, {
+      subject: `${missing.length} Developers Missing Daily Updates – ${fmtDay(curDay)}`,
+      title: `${missing.length} Developers Missing Daily Updates`,
+      message: `The following developers have not submitted today's update:\n${missing.map((d) => `• ${d.name}`).join("\n")}`,
+      category: "standup",
+      categoryLabel: "Daily Standup Summary",
+      priority: "normal",
+      link: `/daily`,
+      ctaLabel: "View Daily Board",
+      entityType: "standup",
+      entityId: `standup-summary-${curDay}`,
+      meta: [
+        { label: "Date", value: fmtDay(curDay) },
+        { label: "Missing", value: `${missing.length} of ${developers.length}` },
+      ],
+      dedupKeyFor: (rec) => `standup-summary:${curDay}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, sumRes);
   }
 
   logCron("info", "Scheduled Task — Daily Standup Compliance", {
@@ -648,9 +891,10 @@ export async function checkStandupCompliance() {
     TotalDevelopers: developers.length,
     MissingCount: missing.length,
     Missing: missing.length > 0 ? missing.map((d) => d.name).join(", ") : "None",
+    Emails: emailStats.sent > 0 || emailStats.failed > 0 ? `${emailStats.sent} sent, ${emailStats.failed} failed` : undefined,
   });
 
-  return { totalDevelopers: developers.length, missing: missing.length };
+  return { totalDevelopers: developers.length, missing: missing.length, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -673,6 +917,10 @@ export async function checkUrgentIssuesAndApprovals() {
   });
 
   let slaAlerts = 0;
+  const emailStats = emptyEmailCounts();
+  const managerRecipients = await resolveRoleRecipients(["Admin", "Manager"]);
+  const curDay = today();
+
   for (const iss of openIssues) {
     const slaHours = cfg.sla[iss.priority as keyof typeof cfg.sla] ?? (iss.priority === "Urgent" ? 4 : 24);
     const deadlineMs = iss.createdAt.getTime() + slaHours * 3600 * 1000;
@@ -697,6 +945,7 @@ export async function checkUrgentIssuesAndApprovals() {
         entityId: iss.id,
       });
 
+      const issueRecipients: EmailRecipient[] = [...managerRecipients];
       for (const a of iss.assignees) {
         await createNotificationForDeveloper(a.developerId, {
           title,
@@ -707,13 +956,36 @@ export async function checkUrgentIssuesAndApprovals() {
           entityType: "issue",
           entityId: iss.id,
         });
+        const rec = await resolveDeveloperRecipient(a.developerId);
+        if (rec) issueRecipients.push(rec);
       }
+
+      const slaEmailRes = await dispatchEmailBatch(uniqueRecipients(issueRecipients), {
+        subject: title,
+        title,
+        message: msg,
+        category: "issue",
+        categoryLabel: isBreached ? "SLA Breached" : "SLA Warning",
+        priority: "urgent",
+        link: `/issues?view=${iss.id}`,
+        ctaLabel: "View Issue",
+        entityType: "issue",
+        entityId: iss.id,
+        meta: [
+          { label: "Issue", value: iss.id },
+          { label: "Priority", value: iss.priority },
+          { label: "Project", value: iss.project?.name ?? "" },
+        ],
+        dedupKeyFor: (rec) => `issue-sla:${iss.id}:${curDay}:${rec.email}`,
+      });
+      addEmailCounts(emailStats, slaEmailRes);
 
       logCron("info", `Scheduled Task — ${iss.title}`, {
         Type: "Urgent SLA",
         Priority: iss.priority,
         Status: isBreached ? "SLA Breached" : "SLA Warning",
         Project: iss.project?.name ?? undefined,
+        Emails: slaEmailRes.sent > 0 || slaEmailRes.failed > 0 ? `${slaEmailRes.sent} sent, ${slaEmailRes.failed} failed` : undefined,
       });
 
       slaAlerts++;
@@ -729,18 +1001,39 @@ export async function checkUrgentIssuesAndApprovals() {
 
   const totalPending = pendingTasks + pendingIssues + pendingCRs;
   if (totalPending > 0) {
+    const appMsg = `${pendingTasks} Tasks, ${pendingIssues} Issues, ${pendingCRs} Change Requests`;
     await createNotificationForRoles(["Admin", "Manager"], {
       title: `${totalPending} Items Waiting for Approval`,
-      message: `${pendingTasks} Tasks, ${pendingIssues} Issues, ${pendingCRs} Change Requests`,
+      message: appMsg,
       type: "approval",
       link: `/approvals`,
       priority: "high",
       entityType: "approval",
-      entityId: `approvals-${today()}`,
+      entityId: `approvals-${curDay}`,
     });
+
+    const appEmailRes = await dispatchEmailBatch(managerRecipients, {
+      subject: `${totalPending} Items Waiting for Approval`,
+      title: `${totalPending} Items Waiting for Approval`,
+      message: appMsg,
+      category: "approval",
+      categoryLabel: "Approvals",
+      priority: "high",
+      link: `/approvals`,
+      ctaLabel: "Review Approvals",
+      entityType: "approval",
+      entityId: `approvals-${curDay}`,
+      meta: [
+        { label: "Tasks", value: String(pendingTasks) },
+        { label: "Issues", value: String(pendingIssues) },
+        { label: "Change Reqs", value: String(pendingCRs) },
+      ],
+      dedupKeyFor: (rec) => `approvals:${curDay}:${rec.email}`,
+    });
+    addEmailCounts(emailStats, appEmailRes);
   }
 
-  return { slaAlerts, pendingApprovals: totalPending };
+  return { slaAlerts, pendingApprovals: totalPending, emails: emailStats };
 }
 
 // --------------------------------------------------------------------------------
@@ -787,6 +1080,7 @@ export function logCron(
 
 const CRON_LOCK_TTL_MINUTES = 15;
 const CRON_LOG_RETENTION_DAYS = 30;
+const EMAIL_LOG_RETENTION_DAYS = 60;
 
 async function acquireCronLock(job: string, ownerId: string): Promise<boolean> {
   const lockKey = `cron_lock_${job}`;
@@ -815,6 +1109,14 @@ async function pruneOldCronLogs(): Promise<number> {
   const cutoff = new Date(Date.now() - CRON_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   const res = await db.cronJobLog.deleteMany({
     where: { startedAt: { lt: cutoff } },
+  });
+  return res.count;
+}
+
+async function pruneOldEmailLogs(): Promise<number> {
+  const cutoff = new Date(Date.now() - EMAIL_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const res = await db.emailLog.deleteMany({
+    where: { createdAt: { lt: cutoff } },
   });
   return res.count;
 }
@@ -859,6 +1161,7 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
       results.milestones = await checkMilestonesAndRollouts();
       results.licences = await checkLicenceRenewals();
       results.prunedCronLogs = await pruneOldCronLogs();
+      results.prunedEmailLogs = await pruneOldEmailLogs();
       totalProcessed += (results.tasks?.created || 0) + (results.milestones?.processed || 0) + (results.licences?.processed || 0);
     }
 
@@ -873,7 +1176,13 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
 
     const finishedAt = new Date();
     const durationMs = finishedAt.getTime() - startedAt.getTime();
-    const shouldRecordLog = job !== "minute" || totalProcessed > 0;
+    const emailTotals = emptyEmailCounts();
+    for (const key of ["reminders", "meetings", "urgentSLA", "tasks", "milestones", "licences", "standups", "monthlyRollouts"]) {
+      if (results[key]?.emails) addEmailCounts(emailTotals, results[key].emails);
+    }
+    results.emails = emailTotals;
+
+    const shouldRecordLog = job !== "minute" || totalProcessed > 0 || emailTotals.sent > 0 || emailTotals.failed > 0;
 
     if (shouldRecordLog) {
       await db.cronJobLog.create({
@@ -895,6 +1204,9 @@ export async function runCron(job: "minute" | "morning" | "evening" | "monthly" 
       if ((results.milestones?.processed ?? 0) > 0) breakdown.push(`${results.milestones.processed} Milestone/Rollout(s)`);
       if ((results.licences?.processed ?? 0) > 0) breakdown.push(`${results.licences.processed} Licence Renewal(s)`);
       if ((results.standups?.missing ?? 0) > 0) breakdown.push(`${results.standups.missing} Standup Reminder(s)`);
+      if (emailTotals.sent > 0 || emailTotals.failed > 0) {
+        breakdown.push(`Emails: ${emailTotals.sent} sent / ${emailTotals.failed} failed`);
+      }
 
       logCron(
         "info",
